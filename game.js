@@ -4,14 +4,11 @@
   const canvas = document.querySelector("#game");
   const context = canvas.getContext("2d");
   const colors = {
-    ink: "#17211c",
-    panel: "#202c25",
-    brass: "#c5a66a",
-    brassLight: "#ead6a1",
-    parchment: "#e8dfc7",
-    muted: "#9b9b81",
-    heat: "#e77f48",
-    teal: "#7fb4a0",
+    ink: "#17110e",
+    brass: "#a8753c",
+    brassLight: "#e0b76b",
+    parchment: "#f0d9aa",
+    muted: "#a9916c",
   };
 
   if (!context) {
@@ -25,188 +22,271 @@
     context.fillText(text, x, y);
   }
 
-  function drawGear(x, y, radius, teeth, rotation = 0) {
+  function drawGear(x, y, radius, teeth, rotation, dark = false) {
     context.save();
     context.translate(x, y);
     context.rotate(rotation);
-    context.strokeStyle = colors.brass;
-    context.lineWidth = Math.max(2, radius * 0.09);
+
+    const gearGradient = context.createRadialGradient(0, 0, radius * 0.18, 0, 0, radius);
+    gearGradient.addColorStop(0, dark ? "#59402b" : "#c08a4d");
+    gearGradient.addColorStop(0.72, dark ? "#34271d" : "#8a592f");
+    gearGradient.addColorStop(1, "#d4a65d");
+
     context.beginPath();
-    for (let tooth = 0; tooth < teeth * 2; tooth += 1) {
-      const angle = (tooth * Math.PI) / teeth;
-      const outerRadius = tooth % 2 === 0 ? radius : radius * 0.82;
-      const px = Math.cos(angle) * outerRadius;
-      const py = Math.sin(angle) * outerRadius;
-      if (tooth === 0) context.moveTo(px, py);
-      else context.lineTo(px, py);
+    for (let tooth = 0; tooth < teeth; tooth += 1) {
+      const step = (Math.PI * 2) / teeth;
+      const points = [
+        [0, 0.82],
+        [0.18, 0.82],
+        [0.24, 1],
+        [0.76, 1],
+        [0.82, 0.82],
+        [1, 0.82],
+      ];
+      for (const [fraction, toothRadius] of points) {
+        const angle = (tooth + fraction) * step;
+        const px = Math.cos(angle) * radius * toothRadius;
+        const py = Math.sin(angle) * radius * toothRadius;
+        if (tooth === 0 && fraction === 0) context.moveTo(px, py);
+        else context.lineTo(px, py);
+      }
     }
     context.closePath();
-    context.stroke();
-    context.beginPath();
-    context.arc(0, 0, radius * 0.43, 0, Math.PI * 2);
-    context.stroke();
-    context.beginPath();
-    context.arc(0, 0, radius * 0.1, 0, Math.PI * 2);
-    context.fillStyle = colors.brassLight;
+    context.fillStyle = gearGradient;
     context.fill();
-    context.restore();
-  }
-
-  function drawDial(x, y, radius, value, label) {
-    context.save();
-    context.translate(x, y);
-    context.strokeStyle = colors.brass;
-    context.lineWidth = 2;
-    context.beginPath();
-    context.arc(0, 0, radius, Math.PI * 0.78, Math.PI * 2.22);
+    context.strokeStyle = colors.brassLight;
+    context.lineWidth = Math.max(1, radius * 0.018);
     context.stroke();
 
-    for (let mark = 0; mark <= 10; mark += 1) {
-      const angle = Math.PI * 0.78 + (mark / 10) * Math.PI * 1.44;
-      const inner = radius * 0.78;
+    for (let spoke = 0; spoke < 6; spoke += 1) {
+      const angle = (spoke * Math.PI) / 3;
+      context.strokeStyle = dark ? "#77532f" : "#d5a45c";
+      context.lineWidth = Math.max(2, radius * 0.075);
       context.beginPath();
-      context.moveTo(Math.cos(angle) * inner, Math.sin(angle) * inner);
-      context.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+      context.moveTo(Math.cos(angle) * radius * 0.23, Math.sin(angle) * radius * 0.23);
+      context.lineTo(Math.cos(angle) * radius * 0.61, Math.sin(angle) * radius * 0.61);
       context.stroke();
     }
 
-    const needleAngle = Math.PI * 0.78 + value * Math.PI * 1.44;
-    context.strokeStyle = colors.heat;
-    context.lineWidth = 3;
+    context.strokeStyle = "#e0b76b";
+    context.lineWidth = Math.max(1, radius * 0.025);
     context.beginPath();
-    context.moveTo(0, 0);
-    context.lineTo(
-      Math.cos(needleAngle) * radius * 0.72,
-      Math.sin(needleAngle) * radius * 0.72,
-    );
+    context.arc(0, 0, radius * 0.67, 0, Math.PI * 2);
     context.stroke();
-    context.fillStyle = colors.brassLight;
+    context.fillStyle = "#211913";
     context.beginPath();
-    context.arc(0, 0, 4, 0, Math.PI * 2);
+    context.arc(0, 0, radius * 0.22, 0, Math.PI * 2);
     context.fill();
-    drawText(label, 0, radius + 24, 12, colors.muted, "center");
+    context.strokeStyle = colors.brassLight;
+    context.lineWidth = Math.max(1, radius * 0.04);
+    context.beginPath();
+    context.arc(0, 0, radius * 0.17, 0, Math.PI * 2);
+    context.stroke();
+    context.fillStyle = "#f4cc79";
+    context.beginPath();
+    context.arc(0, 0, Math.max(2, radius * 0.055), 0, Math.PI * 2);
+    context.fill();
     context.restore();
   }
 
-  function drawScene(width, height) {
+  function drawPlatform(x, y, width, scale) {
+    context.fillStyle = "#30251b";
+    context.strokeStyle = "#d09b53";
+    context.lineWidth = Math.max(1, scale * 0.012);
+    context.beginPath();
+    context.roundRect(x, y, width, scale * 0.075, scale * 0.018);
+    context.fill();
+    context.stroke();
+    context.fillStyle = "#b17b42";
+    context.fillRect(x + scale * 0.025, y, width - scale * 0.05, scale * 0.014);
+
+    for (const boltX of [x + scale * 0.035, x + width - scale * 0.035]) {
+      context.fillStyle = "#e1b765";
+      context.beginPath();
+      context.arc(boltX, y + scale * 0.04, scale * 0.012, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  function drawEscapement(x, y, scale, swing) {
+    context.save();
+    context.translate(x, y);
+    context.rotate(swing);
+    context.strokeStyle = "#e0b76b";
+    context.lineWidth = Math.max(2, scale * 0.026);
+    context.lineCap = "round";
+    context.beginPath();
+    context.moveTo(0, -scale * 0.15);
+    context.lineTo(-scale * 0.1, scale * 0.08);
+    context.lineTo(-scale * 0.25, scale * 0.17);
+    context.moveTo(-scale * 0.1, scale * 0.08);
+    context.lineTo(scale * 0.12, scale * 0.16);
+    context.stroke();
+
+    context.fillStyle = "#c17b48";
+    for (const [px, py] of [[-scale * 0.25, scale * 0.17], [scale * 0.12, scale * 0.16]]) {
+      context.beginPath();
+      context.arc(px, py, scale * 0.045, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
+    }
+
+    context.fillStyle = "#f2cb76";
+    context.beginPath();
+    context.arc(0, 0, scale * 0.055, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
+  function drawScene(width, height, time) {
     context.clearRect(0, 0, width, height);
     context.fillStyle = colors.ink;
     context.fillRect(0, 0, width, height);
 
-    const gradient = context.createRadialGradient(
+    const backdrop = context.createRadialGradient(
       width * 0.5,
-      height * 0.46,
+      height * 0.5,
       20,
       width * 0.5,
-      height * 0.46,
-      Math.max(width, height) * 0.72,
+      height * 0.5,
+      Math.max(width, height) * 0.8,
     );
-    gradient.addColorStop(0, "#2d3b30");
-    gradient.addColorStop(1, colors.ink);
-    context.fillStyle = gradient;
+    backdrop.addColorStop(0, "#49321e");
+    backdrop.addColorStop(0.55, "#261b14");
+    backdrop.addColorStop(1, "#100d0b");
+    context.fillStyle = backdrop;
     context.fillRect(0, 0, width, height);
 
-    const compact = width < 600 || height < 460;
-    const unit = Math.min(width, height);
+    const compact = width < 600 || height < 480;
     const cx = width / 2;
-    const cy = height * (compact ? 0.53 : 0.54);
-    const radius = Math.min(unit * (compact ? 0.2 : 0.23), 150);
-    const panelWidth = Math.min(width - 36, 840);
-    const panelX = (width - panelWidth) / 2;
+    const radius = Math.min(width * 0.41, height * 0.35, 238);
+    const cy = Math.max(radius + 46, Math.min(height * 0.52, height - radius - 32));
 
-    context.strokeStyle = "rgb(197 166 106 / 18%)";
+    context.strokeStyle = "rgb(224 183 107 / 30%)";
     context.lineWidth = 1;
-    context.strokeRect(18, 18, width - 36, height - 36);
-
-    drawText("HOROLOGY", panelX + 8, 58, compact ? 12 : 14, colors.brass);
-    drawText("THERMOPILE", panelX + 8, 84, compact ? 22 : 30, colors.parchment);
+    context.strokeRect(14, 14, width - 28, height - 28);
+    drawText("THE THERMOPILE", 28, compact ? 32 : 38, compact ? 13 : 16, colors.parchment);
     drawText(
-      "FIELD INSTRUMENT  /  No. 07",
-      panelX + panelWidth - 8,
-      59,
-      compact ? 9 : 11,
+      "POCKETWATCH  /  CALIBRE XVIII",
+      width - 28,
+      compact ? 32 : 38,
+      compact ? 8 : 10,
       colors.muted,
       "right",
     );
 
-    const benchY = height * 0.82;
-    context.fillStyle = "#342d22";
-    context.fillRect(0, benchY, width, height - benchY);
-    context.fillStyle = "#574631";
-    context.fillRect(0, benchY, width, 5);
+    const caseGradient = context.createRadialGradient(
+      cx - radius * 0.35,
+      cy - radius * 0.45,
+      radius * 0.1,
+      cx,
+      cy,
+      radius * 1.15,
+    );
+    caseGradient.addColorStop(0, "#d4a65d");
+    caseGradient.addColorStop(0.6, "#754621");
+    caseGradient.addColorStop(0.83, "#d4aa62");
+    caseGradient.addColorStop(1, "#4e321f");
+    context.fillStyle = caseGradient;
+    context.beginPath();
+    context.arc(cx, cy, radius, 0, Math.PI * 2);
+    context.fill();
 
-    const heatX = cx - radius * 2.15;
-    const heatY = cy + radius * 0.08;
-    const glow = context.createRadialGradient(
-      heatX,
-      heatY,
-      3,
-      heatX,
-      heatY,
+    context.strokeStyle = "#f0ca7a";
+    context.lineWidth = Math.max(2, radius * 0.025);
+    context.beginPath();
+    context.arc(cx, cy, radius * 0.91, 0, Math.PI * 2);
+    context.stroke();
+
+    const faceGradient = context.createRadialGradient(
+      cx,
+      cy - radius * 0.3,
+      radius * 0.08,
+      cx,
+      cy,
       radius * 0.9,
     );
-    glow.addColorStop(0, "rgb(255 183 94 / 55%)");
-    glow.addColorStop(1, "rgb(231 127 72 / 0%)");
-    context.fillStyle = glow;
+    faceGradient.addColorStop(0, "#34302a");
+    faceGradient.addColorStop(0.7, "#211c18");
+    faceGradient.addColorStop(1, "#14110f");
+    context.fillStyle = faceGradient;
     context.beginPath();
-    context.arc(heatX, heatY, radius * 0.9, 0, Math.PI * 2);
+    context.arc(cx, cy, radius * 0.88, 0, Math.PI * 2);
     context.fill();
-    context.fillStyle = colors.heat;
-    context.beginPath();
-    context.arc(heatX, heatY, radius * 0.13, 0, Math.PI * 2);
-    context.fill();
-    drawText("HEAT", heatX, heatY + radius * 0.45, 10, colors.muted, "center");
 
-    context.strokeStyle = "rgb(231 127 72 / 35%)";
-    context.setLineDash([5, 9]);
+    context.save();
     context.beginPath();
-    context.moveTo(heatX + radius * 0.28, heatY);
-    context.lineTo(cx - radius * 0.95, heatY);
-    context.stroke();
-    context.setLineDash([]);
+    context.arc(cx, cy, radius * 0.875, 0, Math.PI * 2);
+    context.clip();
 
-    context.fillStyle = colors.panel;
-    context.strokeStyle = colors.brass;
-    context.lineWidth = 2;
-    context.beginPath();
-    context.roundRect(
-      cx - radius * 1.28,
-      cy - radius * 1.22,
-      radius * 2.56,
-      radius * 2.16,
-      12,
-    );
-    context.fill();
-    context.stroke();
-
-    drawGear(cx, cy, radius * 0.81, 24, -0.08);
-    context.fillStyle = "#26352e";
-    context.beginPath();
-    context.arc(cx, cy, radius * 0.61, 0, Math.PI * 2);
-    context.fill();
-    context.strokeStyle = colors.brassLight;
-    context.lineWidth = 2;
-    context.beginPath();
-    context.arc(cx, cy, radius * 0.61, 0, Math.PI * 2);
-    context.stroke();
-    drawText("THERMOPILE", cx, cy - 8, compact ? 10 : 12, colors.parchment, "center");
-    drawText("ΔT  +18.4°", cx, cy + 14, compact ? 11 : 14, colors.teal, "center");
-
-    drawDial(cx - radius * 1.7, cy + radius * 0.18, radius * 0.35, 0.67, "TEMP");
-    drawDial(cx + radius * 1.7, cy + radius * 0.18, radius * 0.35, 0.42, "OUTPUT");
-    drawGear(panelX + 40, benchY - 28, 22, 12, 0.2);
-    drawGear(panelX + panelWidth - 40, benchY - 28, 18, 10, -0.15);
-
-    if (!compact) {
-      drawText(
-        "A CLOCKWORK STUDY IN HEAT AND TIME",
-        cx,
-        height - 38,
-        10,
-        colors.muted,
-        "center",
-      );
+    for (let mark = 0; mark < 60; mark += 1) {
+      const angle = (mark / 60) * Math.PI * 2 - Math.PI / 2;
+      const outer = radius * 0.86;
+      const inner = mark % 5 === 0 ? radius * 0.79 : radius * 0.83;
+      context.strokeStyle = mark % 5 === 0 ? "#d2a35e" : "rgba(210,163,94,.42)";
+      context.lineWidth = mark % 5 === 0 ? 2 : 1;
+      context.beginPath();
+      context.moveTo(cx + Math.cos(angle) * inner, cy + Math.sin(angle) * inner);
+      context.lineTo(cx + Math.cos(angle) * outer, cy + Math.sin(angle) * outer);
+      context.stroke();
     }
+
+    drawText("HORA", cx, cy - radius * 0.62, radius * 0.065, colors.brassLight, "center");
+    drawText("THERMOPILE  /  No. 07", cx, cy - radius * 0.54, radius * 0.034, colors.muted, "center");
+
+    const upperGear = { x: cx + radius * 0.43, y: cy - radius * 0.36, r: radius * 0.19 };
+    const mainGear = { x: cx - radius * 0.31, y: cy - radius * 0.03, r: radius * 0.3 };
+    const lowerGear = { x: cx + radius * 0.4, y: cy + radius * 0.31, r: radius * 0.2 };
+    const escapeGear = { x: cx + radius * 0.08, y: cy - radius * 0.27, r: radius * 0.115 };
+
+    drawGear(upperGear.x, upperGear.y, upperGear.r, 16, -time * 0.00018, true);
+    drawGear(mainGear.x, mainGear.y, mainGear.r, 24, time * 0.00011);
+    drawGear(lowerGear.x, lowerGear.y, lowerGear.r, 18, -time * 0.00015, true);
+    drawGear(escapeGear.x, escapeGear.y, escapeGear.r, 12, time * 0.00024);
+
+    drawPlatform(cx - radius * 0.72, cy + radius * 0.12, radius * 1.12, radius);
+    drawPlatform(cx - radius * 0.36, cy + radius * 0.51, radius * 1.05, radius);
+
+    context.strokeStyle = "#b68149";
+    context.lineWidth = Math.max(1, radius * 0.025);
+    context.beginPath();
+    context.moveTo(cx - radius * 0.38, cy + radius * 0.12);
+    context.lineTo(cx - radius * 0.38, cy + radius * 0.51);
+    context.moveTo(cx + radius * 0.43, cy + radius * 0.12);
+    context.lineTo(cx + radius * 0.43, cy + radius * 0.51);
+    context.stroke();
+
+    drawEscapement(
+      escapeGear.x - radius * 0.12,
+      escapeGear.y - radius * 0.08,
+      radius * 0.58,
+      Math.sin(time * 0.003) * 0.18,
+    );
+    context.restore();
+
+    for (let bolt = 0; bolt < 12; bolt += 1) {
+      const angle = (bolt / 12) * Math.PI * 2;
+      const bx = cx + Math.cos(angle) * radius * 0.955;
+      const by = cy + Math.sin(angle) * radius * 0.955;
+      context.fillStyle = "#291b12";
+      context.beginPath();
+      context.arc(bx, by, radius * 0.025, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = "#e6bd70";
+      context.lineWidth = 1;
+      context.stroke();
+      context.beginPath();
+      context.moveTo(bx - radius * 0.01, by);
+      context.lineTo(bx + radius * 0.01, by);
+      context.stroke();
+    }
+
+    context.strokeStyle = "rgba(235,194,116,.22)";
+    context.lineWidth = 1;
+    context.beginPath();
+    context.arc(cx, cy, radius * 0.985, 0, Math.PI * 2);
+    context.stroke();
+    drawText("BRASS  /  STEEL  /  STEAM", cx, height - 18, compact ? 8 : 10, colors.muted, "center");
   }
 
   function resizeCanvas() {
@@ -215,9 +295,16 @@
     canvas.width = Math.round(bounds.width * pixelRatio);
     canvas.height = Math.round(bounds.height * pixelRatio);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
-    drawScene(bounds.width, bounds.height);
+    drawScene(bounds.width, bounds.height, performance.now());
+  }
+
+  function animate(time) {
+    const bounds = canvas.getBoundingClientRect();
+    drawScene(bounds.width, bounds.height, time);
+    window.requestAnimationFrame(animate);
   }
 
   window.addEventListener("resize", resizeCanvas);
+  window.requestAnimationFrame(animate);
   resizeCanvas();
 })();
