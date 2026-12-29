@@ -51,6 +51,26 @@
     peakPowerMilliwatts: 0,
   };
   const ambientTemperature = 24;
+  const auxiliaryDoors = [
+    {
+      id: "aux-west",
+      label: "AUX WEST",
+      platformIndex: 0,
+      platformOffset: 0.14,
+      requiredMillijoules: 40,
+      openAmount: 0,
+      activated: false,
+    },
+    {
+      id: "aux-east",
+      label: "AUX EAST",
+      platformIndex: 1,
+      platformOffset: 0.86,
+      requiredMillijoules: 90,
+      openAmount: 0,
+      activated: false,
+    },
+  ];
   const emberCapacity = 0.28;
   const emberCollectionFraction = 0.32;
   const embers = [
@@ -506,6 +526,69 @@
     return true;
   }
 
+  function updateAuxiliaryDoors(deltaTime) {
+    const dt = Math.min(Math.max(deltaTime, 0), 0.05);
+    for (const door of auxiliaryDoors) {
+      if (energyStorage.totalHarvestedMillijoules >= door.requiredMillijoules) {
+        door.activated = true;
+      }
+      const target = door.activated ? 1 : 0;
+      if (door.openAmount < target) {
+        door.openAmount = Math.min(target, door.openAmount + dt * 1.8);
+      }
+    }
+  }
+
+  function drawAuxiliaryDoors(layout, time) {
+    for (const door of auxiliaryDoors) {
+      const platform = layout.platforms[door.platformIndex];
+      const doorWidth = Math.max(22, layout.radius * 0.13);
+      const doorHeight = Math.max(30, layout.radius * 0.19);
+      const x = platform.x + platform.width * door.platformOffset - doorWidth / 2;
+      const y = platform.y - doorHeight;
+
+      context.save();
+      context.fillStyle = "#16110e";
+      context.fillRect(x, y, doorWidth, doorHeight);
+
+      if (door.openAmount > 0.02) {
+        const pulse = 0.85 + Math.sin(time * 0.004) * 0.15;
+        const innerGlow = context.createRadialGradient(
+          x + doorWidth / 2,
+          y + doorHeight * 0.55,
+          2,
+          x + doorWidth / 2,
+          y + doorHeight * 0.55,
+          doorHeight * 0.7,
+        );
+        innerGlow.addColorStop(0, `rgba(255, 206, 112, ${0.75 * door.openAmount * pulse})`);
+        innerGlow.addColorStop(1, "rgba(255, 132, 62, 0)");
+        context.fillStyle = innerGlow;
+        context.fillRect(x + 2, y + 2, doorWidth - 4, doorHeight - 2);
+      }
+
+      const panelWidth = (doorWidth / 2) * (1 - door.openAmount * 0.88);
+      context.fillStyle = door.activated ? "#6d502b" : "#4a3520";
+      context.fillRect(x + 1, y + 1, panelWidth, doorHeight - 2);
+      context.fillRect(x + doorWidth - panelWidth - 1, y + 1, panelWidth, doorHeight - 2);
+
+      context.strokeStyle = door.activated ? "#f0ca7a" : "#8f6a3b";
+      context.lineWidth = 1.5;
+      context.strokeRect(x, y, doorWidth, doorHeight);
+
+      const statusText = door.activated ? "OPEN" : `${door.requiredMillijoules}mJ`;
+      drawText(
+        statusText,
+        x + doorWidth / 2,
+        y - 6,
+        Math.max(7, layout.radius * 0.036),
+        door.activated ? "#f4c86a" : colors.muted,
+        "center",
+      );
+      context.restore();
+    }
+  }
+
   function coolEmbers(deltaTime) {
     const dt = Math.min(Math.max(deltaTime, 0), 0.05);
     for (const ember of embers) {
@@ -952,6 +1035,7 @@
       radius * 0.58,
       Math.sin(time * 0.003) * 0.18,
     );
+    drawAuxiliaryDoors(layout, time);
     drawEmbers(layout, time);
     context.restore();
 
@@ -1016,6 +1100,7 @@
     updatePlayer(dt, getLayout(bounds.width, bounds.height));
     updateThermopile(dt, time);
     coolEmbers(dt);
+    updateAuxiliaryDoors(dt);
     drawScene(bounds.width, bounds.height, time);
     window.requestAnimationFrame(animate);
   }
