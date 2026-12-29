@@ -10,6 +10,26 @@
     parchment: "#f0d9aa",
     muted: "#a9916c",
   };
+  const keysDown = new Set();
+  const player = {
+    x: 0,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    size: 0,
+    facing: 1,
+    walkTime: 0,
+    grounded: false,
+    jumpQueued: false,
+    targetX: null,
+    targetPlatform: null,
+    initialized: false,
+    lastRadius: 0,
+    layoutCx: 0,
+    layoutCy: 0,
+  };
+  const gravity = 1050;
+  let previousFrameTime = 0;
 
   if (!context) {
     throw new Error("The browser could not create a 2D canvas context.");
@@ -138,6 +158,223 @@
     context.restore();
   }
 
+  function getLayout(width, height) {
+    const radius = Math.min(width * 0.41, height * 0.35, 238);
+    const cx = width / 2;
+    const cy = Math.max(radius + 46, Math.min(height * 0.52, height - radius - 32));
+    const platforms = [
+      { x: cx - radius * 0.72, y: cy + radius * 0.12, width: radius * 1.12 },
+      { x: cx - radius * 0.36, y: cy + radius * 0.51, width: radius * 1.05 },
+    ];
+    return { cx, cy, radius, platforms };
+  }
+
+  function syncPlayerLayout(layout) {
+    const lowerPlatform = layout.platforms[1];
+    player.size = Math.max(12, Math.min(21, layout.radius * 0.14));
+
+    if (!player.initialized) {
+      player.x = lowerPlatform.x + lowerPlatform.width * 0.42;
+      player.y = lowerPlatform.y;
+      player.grounded = true;
+      player.initialized = true;
+    } else if (
+      Math.abs(player.lastRadius - layout.radius) > 0.5 ||
+      Math.abs(player.layoutCx - layout.cx) > 0.5 ||
+      Math.abs(player.layoutCy - layout.cy) > 0.5
+    ) {
+      const ratio = layout.radius / player.lastRadius;
+      player.x = layout.cx + (player.x - player.layoutCx) * ratio;
+      player.y = layout.cy + (player.y - player.layoutCy) * ratio;
+      player.vx *= ratio;
+      player.vy *= ratio;
+      if (player.targetX !== null) {
+        player.targetX = layout.cx + (player.targetX - player.layoutCx) * ratio;
+      }
+      if (player.targetPlatform) {
+        player.targetPlatform = {
+          x: layout.cx + (player.targetPlatform.x - player.layoutCx) * ratio,
+          y: layout.cy + (player.targetPlatform.y - player.layoutCy) * ratio,
+          width: player.targetPlatform.width * ratio,
+        };
+      }
+    }
+
+    player.lastRadius = layout.radius;
+    player.layoutCx = layout.cx;
+    player.layoutCy = layout.cy;
+  }
+
+  function updatePlayer(deltaTime, layout) {
+    syncPlayerLayout(layout);
+    const dt = Math.min(deltaTime, 0.035);
+    const moveSpeed = player.size * 8.5;
+    const left = keysDown.has("arrowleft") || keysDown.has("a");
+    const right = keysDown.has("arrowright") || keysDown.has("d");
+    const direction = Number(right) - Number(left);
+
+    if (direction !== 0) {
+      player.targetX = null;
+      player.targetPlatform = null;
+      player.vx = direction * moveSpeed;
+      player.facing = direction;
+    } else if (player.targetX !== null) {
+      const distance = player.targetX - player.x;
+      if (Math.abs(distance) < player.size * 0.2) {
+        player.vx = 0;
+        if (player.grounded && player.targetPlatform === null) player.targetX = null;
+      } else {
+        player.vx = Math.sign(distance) * moveSpeed;
+        player.facing = Math.sign(distance);
+      }
+    } else {
+      player.vx = 0;
+    }
+
+    const autoJump =
+      player.targetPlatform &&
+      player.targetPlatform.y < player.y - player.size * 0.5 &&
+      Math.abs(player.targetX - player.x) < player.size * 5.5;
+    if (player.grounded && (player.jumpQueued || autoJump)) {
+      const rise = player.targetPlatform ? player.y - player.targetPlatform.y : 0;
+      const jumpHeight = Math.max(player.size * 5.2, rise + player.size * 1.8);
+      player.vy = -Math.sqrt(2 * gravity * jumpHeight);
+      player.grounded = false;
+      player.jumpQueued = false;
+    }
+
+    const previousY = player.y;
+    if (!player.grounded) {
+      player.vy += gravity * dt;
+      player.y += player.vy * dt;
+    }
+    player.x += player.vx * dt;
+
+    const minX = layout.cx - layout.radius * 0.77 + player.size * 0.5;
+    const maxX = layout.cx + layout.radius * 0.77 - player.size * 0.5;
+    player.x = Math.max(minX, Math.min(maxX, player.x));
+    if (
+      player.grounded &&
+      !layout.platforms.some(
+        (platform) =>
+          Math.abs(player.y - platform.y) < 1 &&
+          player.x >= platform.x + player.size * 0.25 &&
+          player.x <= platform.x + platform.width - player.size * 0.25,
+      )
+    ) {
+      player.grounded = false;
+    }
+
+    if (!player.grounded && player.vy >= 0) {
+      const platform = layout.platforms.find(
+        (candidate) =>
+          previousY <= candidate.y &&
+          player.y >= candidate.y &&
+          player.x >= candidate.x + player.size * 0.25 &&
+          player.x <= candidate.x + candidate.width - player.size * 0.25,
+      );
+      if (platform) {
+        player.y = platform.y;
+        player.vy = 0;
+        player.grounded = true;
+        if (player.targetPlatform && Math.abs(platform.y - player.targetPlatform.y) < 1) {
+          player.targetPlatform = null;
+          player.targetX = null;
+        }
+      }
+    }
+
+    if (player.y > layout.cy + layout.radius * 0.82) {
+      const lower = layout.platforms[1];
+      player.x = lower.x + lower.width * 0.42;
+      player.y = lower.y;
+      player.vy = 0;
+      player.grounded = true;
+      player.targetX = null;
+      player.targetPlatform = null;
+    }
+
+    if (player.grounded && Math.abs(player.vx) > 1) {
+      player.walkTime += dt * 11;
+    }
+  }
+
+  function drawPlayer() {
+    const size = player.size;
+    const stride = player.grounded ? Math.sin(player.walkTime) * 0.2 : -0.15;
+
+    context.save();
+    context.translate(player.x, player.y);
+    context.fillStyle = "rgba(0,0,0,.42)";
+    context.beginPath();
+    context.ellipse(0, size * 0.06, size * 0.46, size * 0.11, 0, 0, Math.PI * 2);
+    context.fill();
+
+    context.scale(player.facing, 1);
+    context.lineCap = "round";
+    context.lineJoin = "round";
+    context.strokeStyle = "#39251a";
+    context.lineWidth = size * 0.17;
+    context.beginPath();
+    context.moveTo(-size * 0.13, -size * 0.55);
+    context.lineTo(-size * (0.17 + stride), -size * 0.2);
+    context.lineTo(-size * (0.2 + stride), -size * 0.05);
+    context.moveTo(size * 0.13, -size * 0.55);
+    context.lineTo(size * (0.17 - stride), -size * 0.2);
+    context.lineTo(size * (0.2 - stride), -size * 0.05);
+    context.stroke();
+
+    context.strokeStyle = "#c17b48";
+    context.lineWidth = size * 0.12;
+    context.beginPath();
+    context.moveTo(-size * 0.24, -size * 0.99);
+    context.lineTo(-size * (0.37 + stride * 0.4), -size * 0.67);
+    context.moveTo(size * 0.24, -size * 0.99);
+    context.lineTo(size * (0.37 - stride * 0.4), -size * 0.67);
+    context.stroke();
+
+    context.fillStyle = "#70472d";
+    context.beginPath();
+    context.moveTo(-size * 0.31, -size * 1.08);
+    context.lineTo(size * 0.31, -size * 1.08);
+    context.lineTo(size * 0.24, -size * 0.49);
+    context.lineTo(0, -size * 0.41);
+    context.lineTo(-size * 0.24, -size * 0.49);
+    context.closePath();
+    context.fill();
+    context.strokeStyle = "#e0b76b";
+    context.lineWidth = size * 0.045;
+    context.stroke();
+
+    context.fillStyle = "#e1b765";
+    context.beginPath();
+    context.arc(0, -size * 1.37, size * 0.25, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#b65f3e";
+    context.beginPath();
+    context.arc(0, -size * 1.37, size * 0.18, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#2c2420";
+    context.beginPath();
+    context.roundRect(-size * 0.29, -size * 1.55, size * 0.58, size * 0.1, size * 0.04);
+    context.fill();
+    context.fillStyle = "#c08a4d";
+    context.beginPath();
+    context.roundRect(-size * 0.2, -size * 1.69, size * 0.4, size * 0.17, size * 0.04);
+    context.fill();
+
+    context.fillStyle = "#7ec2b8";
+    context.beginPath();
+    context.arc(size * 0.08, -size * 1.38, size * 0.055, 0, Math.PI * 2);
+    context.fill();
+    context.fillStyle = "#f3d98d";
+    context.beginPath();
+    context.arc(0, -size * 0.91, size * 0.045, 0, Math.PI * 2);
+    context.fill();
+    context.restore();
+  }
+
   function drawScene(width, height, time) {
     context.clearRect(0, 0, width, height);
     context.fillStyle = colors.ink;
@@ -158,9 +395,7 @@
     context.fillRect(0, 0, width, height);
 
     const compact = width < 600 || height < 480;
-    const cx = width / 2;
-    const radius = Math.min(width * 0.41, height * 0.35, 238);
-    const cy = Math.max(radius + 46, Math.min(height * 0.52, height - radius - 32));
+    const { cx, cy, radius, platforms } = getLayout(width, height);
 
     context.strokeStyle = "rgb(224 183 107 / 30%)";
     context.lineWidth = 1;
@@ -244,8 +479,8 @@
     drawGear(lowerGear.x, lowerGear.y, lowerGear.r, 18, -time * 0.00015, true);
     drawGear(escapeGear.x, escapeGear.y, escapeGear.r, 12, time * 0.00024);
 
-    drawPlatform(cx - radius * 0.72, cy + radius * 0.12, radius * 1.12, radius);
-    drawPlatform(cx - radius * 0.36, cy + radius * 0.51, radius * 1.05, radius);
+    drawPlatform(platforms[0].x, platforms[0].y, platforms[0].width, radius);
+    drawPlatform(platforms[1].x, platforms[1].y, platforms[1].width, radius);
 
     context.strokeStyle = "#b68149";
     context.lineWidth = Math.max(1, radius * 0.025);
@@ -286,7 +521,15 @@
     context.beginPath();
     context.arc(cx, cy, radius * 0.985, 0, Math.PI * 2);
     context.stroke();
-    drawText("BRASS  /  STEEL  /  STEAM", cx, height - 18, compact ? 8 : 10, colors.muted, "center");
+    drawPlayer();
+    drawText(
+      "A/D OR ARROWS MOVE  /  SPACE JUMP  /  CLICK TO MOVE",
+      cx,
+      height - 18,
+      compact ? 7 : 9,
+      colors.muted,
+      "center",
+    );
   }
 
   function resizeCanvas() {
@@ -295,15 +538,67 @@
     canvas.width = Math.round(bounds.width * pixelRatio);
     canvas.height = Math.round(bounds.height * pixelRatio);
     context.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+    const layout = getLayout(bounds.width, bounds.height);
+    syncPlayerLayout(layout);
     drawScene(bounds.width, bounds.height, performance.now());
   }
 
   function animate(time) {
     const bounds = canvas.getBoundingClientRect();
+    const dt = previousFrameTime ? (time - previousFrameTime) / 1000 : 0;
+    previousFrameTime = time;
+    updatePlayer(dt, getLayout(bounds.width, bounds.height));
     drawScene(bounds.width, bounds.height, time);
     window.requestAnimationFrame(animate);
   }
 
+  function platformAtPoint(point, layout) {
+    return layout.platforms.reduce((best, platform) => {
+      const horizontalGap = Math.max(platform.x - point.x, 0, point.x - (platform.x + platform.width));
+      const score = Math.abs(point.y - platform.y) + horizontalGap * 0.65;
+      return !best || score < best.score ? { platform, score } : best;
+    }, null).platform;
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    const bounds = canvas.getBoundingClientRect();
+    const point = {
+      x: event.clientX - bounds.left,
+      y: event.clientY - bounds.top,
+    };
+    const layout = getLayout(bounds.width, bounds.height);
+    syncPlayerLayout(layout);
+    const platform = platformAtPoint(point, layout);
+    const margin = player.size * 0.6;
+    player.targetPlatform = platform;
+    player.targetX = Math.max(
+      platform.x + margin,
+      Math.min(platform.x + platform.width - margin, point.x),
+    );
+    canvas.focus();
+  });
+
+  window.addEventListener("keydown", (event) => {
+    const key = event.key.toLowerCase();
+    if (["arrowleft", "arrowright", "a", "d", "arrowup", "w", " "].includes(key)) {
+      event.preventDefault();
+    }
+    if (["arrowleft", "arrowright", "a", "d"].includes(key)) {
+      keysDown.add(key);
+      player.targetX = null;
+      player.targetPlatform = null;
+    }
+    if (["arrowup", "w", " "].includes(key) && !event.repeat) {
+      player.jumpQueued = true;
+      player.targetPlatform = null;
+      player.targetX = null;
+    }
+  });
+
+  window.addEventListener("keyup", (event) => {
+    keysDown.delete(event.key.toLowerCase());
+  });
+  window.addEventListener("blur", () => keysDown.clear());
   window.addEventListener("resize", resizeCanvas);
   window.requestAnimationFrame(animate);
   resizeCanvas();

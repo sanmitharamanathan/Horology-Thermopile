@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#111916">
+    <meta name="theme-color" content="#17110e">
     <title>Horology Thermopile</title>
     <link rel="stylesheet" href="styles.css">
     <script src="game.js" defer></script>
@@ -12,15 +12,18 @@
     <main class="game-shell" aria-label="Horology Thermopile game">
       <canvas
         id="game"
-        aria-label="The brass interior of a pocket watch with turning gears, platforms, and an animated escapement"
+        aria-label="Pocket-watch platform game. Use A and D or the arrow keys to move, Space to jump, and click a platform to move there."
         aria-describedby="game-description"
+        aria-keyshortcuts="ArrowLeft ArrowRight A D ArrowUp W Space"
+        tabindex="0"
         role="img"
       >
         Your browser does not support the HTML canvas element.
       </canvas>
       <p class="screen-reader-only" id="game-description">
         A single-screen steampunk pocket watch interior with mechanical gears,
-        brass platforms, and a swinging escapement.
+        brass platforms, and a swinging escapement. Move with A and D or the
+        arrow keys, jump with Space, and click a platform to move there.
       </p>
     </main>
   </body>
