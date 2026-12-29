@@ -37,6 +37,7 @@
     number: 1,
     name: "POCKETWATCH INTERIOR",
     subtitle: "LEVEL 1  /  CALIBRE XVIII",
+    completed: false,
   };
   const thermopile = {
     connected: true,
@@ -542,6 +543,13 @@
         door.openAmount = Math.min(target, door.openAmount + dt * 1.8);
       }
     }
+    if (
+      !currentLevel.completed &&
+      auxiliaryDoors.length > 0 &&
+      auxiliaryDoors.every((door) => door.activated && door.openAmount >= 0.99)
+    ) {
+      currentLevel.completed = true;
+    }
   }
 
   function drawAuxiliaryDoors(layout, time) {
@@ -909,6 +917,79 @@
     );
   }
 
+  function drawVictoryScreen(width, height, compact) {
+    if (!currentLevel.completed) return;
+
+    context.save();
+    context.fillStyle = "rgba(12, 9, 7, 0.72)";
+    context.fillRect(0, 0, width, height);
+
+    const boxWidth = Math.min(width - 48, compact ? 290 : 380);
+    const boxHeight = compact ? 176 : 204;
+    const bx = (width - boxWidth) / 2;
+    const by = (height - boxHeight) / 2;
+
+    context.fillStyle = "#1e1611";
+    context.fillRect(bx, by, boxWidth, boxHeight);
+    context.strokeStyle = "#f0ca7a";
+    context.lineWidth = 2;
+    context.strokeRect(bx, by, boxWidth, boxHeight);
+    context.strokeStyle = "rgba(224, 183, 107, 0.35)";
+    context.lineWidth = 1;
+    context.strokeRect(bx + 6, by + 6, boxWidth - 12, boxHeight - 12);
+
+    const cx = width / 2;
+    drawText(
+      `LEVEL ${currentLevel.number} COMPLETE`,
+      cx,
+      by + (compact ? 38 : 44),
+      compact ? 16 : 20,
+      "#f4c86a",
+      "center",
+    );
+    drawText(
+      "ALL AUXILIARY DOORS ACTIVATED",
+      cx,
+      by + (compact ? 60 : 68),
+      compact ? 9 : 11,
+      colors.parchment,
+      "center",
+    );
+    drawText(
+      `HARVESTED: ${energyStorage.totalHarvestedMillijoules.toFixed(1)} mJ`,
+      cx,
+      by + (compact ? 92 : 104),
+      compact ? 10 : 12,
+      colors.parchment,
+      "center",
+    );
+    drawText(
+      `STORED: ${energyStorage.storedMillijoules.toFixed(1)} / ${energyStorage.capacityMillijoules} mJ`,
+      cx,
+      by + (compact ? 112 : 126),
+      compact ? 10 : 12,
+      colors.parchment,
+      "center",
+    );
+    drawText(
+      `PEAK POWER: ${energyStorage.peakPowerMilliwatts.toFixed(1)} mW`,
+      cx,
+      by + (compact ? 132 : 148),
+      compact ? 10 : 12,
+      "#e4bd70",
+      "center",
+    );
+    drawText(
+      "THERMOPILE POCKETWATCH STABILIZED",
+      cx,
+      by + (compact ? 158 : 178),
+      compact ? 8 : 9,
+      colors.muted,
+      "center",
+    );
+    context.restore();
+  }
+
   function drawScene(width, height, time) {
     context.clearRect(0, 0, width, height);
     context.fillStyle = colors.ink;
@@ -1085,6 +1166,7 @@
       colors.muted,
       "center",
     );
+    drawVictoryScreen(width, height, compact);
   }
 
   function resizeCanvas() {
