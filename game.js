@@ -381,6 +381,7 @@
       Math.min(platform.x + platform.width - halfWidth, player.x),
     );
     player.y = platform.y;
+    player.initialized = false;
     player.vx = 0;
     player.vy = 0;
     player.grounded = true;
@@ -452,7 +453,8 @@
     } else if (player.targetX !== null && !isHorizontalGravity) {
       const distance = player.targetX - player.x;
       if (Math.abs(distance) < player.size * 0.2) {
-        player.vx = 0;
+        player.initialized = false;
+    player.vx = 0;
         if (player.grounded && player.targetPlatform === null) player.targetX = null;
       } else {
         player.vx = Math.sign(distance) * moveSpeed;
@@ -461,7 +463,8 @@
     } else if (isHorizontalGravity) {
       player.vy = 0;
     } else {
-      player.vx = 0;
+      player.initialized = false;
+    player.vx = 0;
     }
 
     const autoJump =
@@ -634,6 +637,7 @@
     player.targetEmberId = null;
     player.targetPlatform = null;
     player.targetX = null;
+    player.initialized = false;
     player.vx = 0;
     return true;
   }
@@ -1568,7 +1572,8 @@
       player.dragPointerId = event.pointerId;
       player.dragOffsetX = player.x - point.x;
       player.dragOffsetY = player.y - point.y;
-      player.vx = 0;
+      player.initialized = false;
+    player.vx = 0;
       player.vy = 0;
       player.grounded = false;
       player.targetX = null;
@@ -1597,6 +1602,7 @@
     const point = pointerPosition(event);
     player.x = point.x + player.dragOffsetX;
     player.y = point.y + player.dragOffsetY;
+    player.initialized = false;
     player.vx = 0;
     player.vy = 0;
     player.grounded = false;
@@ -1653,7 +1659,35 @@
         levelNumber === 2 ? door.requiredMillijoules + 35 : door.requiredMillijoules;
     }
 
-    if (levelNumber === 2) {
+    for (const coil of slippingCoils) {
+      coil.phase = coil.id === "coil-upper" ? 0 : Math.PI;
+      coil.slipping = false;
+    }
+
+    if (levelNumber === 1) {
+      embers.splice(
+        0,
+        embers.length,
+        {
+          id: "mainspring",
+          label: "SPRING",
+          platformIndex: 1,
+          platformOffset: 0.23,
+          initialCelsius: 146,
+          temperatureCelsius: 146,
+          coolingRate: 1.8,
+        },
+        {
+          id: "escapement",
+          label: "ESCAPE",
+          platformIndex: 0,
+          platformOffset: 0.77,
+          initialCelsius: 132,
+          temperatureCelsius: 132,
+          coolingRate: 2.1,
+        },
+      );
+    } else if (levelNumber === 2) {
       embers.splice(
         0,
         embers.length,
@@ -1696,6 +1730,7 @@
       );
     }
 
+    player.initialized = false;
     player.vx = 0;
     player.vy = 0;
     player.grounded = false;
@@ -1711,7 +1746,7 @@
       startLevel(2);
       return;
     }
-    if ((event.key === "r" || event.key === "R") && (currentLevel.failed || currentLevel.completed)) {
+    if (event.key === "r" || event.key === "R") {
       startLevel(currentLevel.number);
       return;
     }
