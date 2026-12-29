@@ -39,7 +39,16 @@
     coldCelsius: 24,
     gradientCelsius: 54,
     outputMilliwatts: 0,
-    harvestedMillijoules: 0,
+  };
+  const energyStorage = {
+    capacityMillijoules: 300,
+    storedMillijoules: 0,
+    totalHarvestedMillijoules: 0,
+    thermopileHarvestedMillijoules: 0,
+    emberHarvestedMillijoules: 0,
+    overflowMillijoules: 0,
+    availablePowerMilliwatts: 0,
+    peakPowerMilliwatts: 0,
   };
   const ambientTemperature = 24;
   const emberCapacity = 0.28;
@@ -429,8 +438,35 @@
       thermopile.connected && thermopile.gradientCelsius > minimumGradient
         ? (thermopile.gradientCelsius - minimumGradient) * 0.075
         : 0;
-    thermopile.harvestedMillijoules +=
-      thermopile.outputMilliwatts * Math.min(Math.max(deltaTime, 0), 0.05);
+    energyStorage.availablePowerMilliwatts = thermopile.outputMilliwatts;
+    energyStorage.peakPowerMilliwatts = Math.max(
+      energyStorage.peakPowerMilliwatts,
+      energyStorage.availablePowerMilliwatts,
+    );
+    recordHarvest(
+      thermopile.outputMilliwatts * Math.min(Math.max(deltaTime, 0), 0.05),
+      "thermopile",
+    );
+  }
+
+  function recordHarvest(millijoules, source) {
+    if (!Number.isFinite(millijoules) || millijoules <= 0) return;
+
+    const accepted = Math.min(
+      millijoules,
+      energyStorage.capacityMillijoules - energyStorage.storedMillijoules,
+    );
+    energyStorage.storedMillijoules += accepted;
+    energyStorage.totalHarvestedMillijoules += millijoules;
+    energyStorage.overflowMillijoules += millijoules - accepted;
+
+    if (source === "thermopile") {
+      energyStorage.thermopileHarvestedMillijoules += millijoules;
+    } else if (source === "ember") {
+      energyStorage.emberHarvestedMillijoules += millijoules;
+    } else {
+      throw new Error(`Unknown energy source: ${source}`);
+    }
   }
 
   function getEmberPosition(ember, layout) {
@@ -462,7 +498,7 @@
     if (!isEmberAvailable(ember)) return false;
     const collected = getEmberEnergy(ember) * emberCollectionFraction;
     ember.temperatureCelsius -= collected / emberCapacity;
-    thermopile.harvestedMillijoules += collected;
+    recordHarvest(collected, "ember");
     player.targetEmberId = null;
     player.targetPlatform = null;
     player.targetX = null;
@@ -735,6 +771,56 @@
     context.restore();
   }
 
+  function drawEnergyStorageHud(width, height, compact) {
+    const x = 28;
+    const y = compact ? 48 : 56;
+    const barWidth = compact ? 132 : 168;
+    const barHeight = compact ? 8 : 10;
+    const ratio =
+      energyStorage.capacityMillijoules > 0
+        ? Math.min(1, energyStorage.storedMillijoules / energyStorage.capacityMillijoules)
+        : 0;
+    const fontSize = compact ? 8 : 10;
+
+    drawText(
+      `STORAGE  ${energyStorage.storedMillijoules.toFixed(1)} / ${energyStorage.capacityMillijoules} mJ`,
+      x,
+      y,
+      fontSize,
+      colors.parchment,
+    );
+
+    const barY = y + 6;
+    context.fillStyle = "rgba(16, 13, 11, 0.85)";
+    context.fillRect(x, barY, barWidth, barHeight);
+    context.strokeStyle = "rgba(224, 183, 107, 0.55)";
+    context.lineWidth = 1;
+    context.strokeRect(x, barY, barWidth, barHeight);
+
+    if (ratio > 0) {
+      const fillGrad = context.createLinearGradient(x, barY, x + barWidth, barY);
+      fillGrad.addColorStop(0, "#c87d2e");
+      fillGrad.addColorStop(1, "#f4c86a");
+      context.fillStyle = fillGrad;
+      context.fillRect(x + 1, barY + 1, Math.max(0, (barWidth - 2) * ratio), barHeight - 2);
+    }
+
+    drawText(
+      `POWER ${energyStorage.availablePowerMilliwatts.toFixed(1)} mW  (PEAK ${energyStorage.peakPowerMilliwatts.toFixed(1)})`,
+      x,
+      barY + barHeight + (compact ? 13 : 15),
+      compact ? 7 : 9,
+      energyStorage.availablePowerMilliwatts > 0 ? "#e4bd70" : colors.muted,
+    );
+    drawText(
+      `HARVESTED ${energyStorage.totalHarvestedMillijoules.toFixed(1)} mJ  (PILE ${energyStorage.thermopileHarvestedMillijoules.toFixed(1)} / EMBER ${energyStorage.emberHarvestedMillijoules.toFixed(1)})`,
+      x,
+      barY + barHeight + (compact ? 25 : 29),
+      compact ? 7 : 8,
+      colors.muted,
+    );
+  }
+
   function drawScene(width, height, time) {
     context.clearRect(0, 0, width, height);
     context.fillStyle = colors.ink;
@@ -892,13 +978,14 @@
     context.arc(cx, cy, radius * 0.985, 0, Math.PI * 2);
     context.stroke();
     drawText(
-      `${thermopile.outputMilliwatts.toFixed(1)} mW  /  ${thermopile.harvestedMillijoules.toFixed(1)} mJ HARVESTED`,
+      `${energyStorage.availablePowerMilliwatts.toFixed(1)} mW  /  ${energyStorage.totalHarvestedMillijoules.toFixed(1)} mJ HARVESTED`,
       cx,
       cy + radius * 0.78,
       Math.max(7, radius * 0.05),
-      thermopile.outputMilliwatts > 0 ? "#e4bd70" : colors.muted,
+      energyStorage.availablePowerMilliwatts > 0 ? "#e4bd70" : colors.muted,
       "center",
     );
+    drawEnergyStorageHud(width, height, compact);
     drawPlayer();
     drawEmberPrompt(layout);
     drawText(
