@@ -109,6 +109,31 @@
     },
   ];
   const gravity = 1050;
+  const gravityState = {
+    directionIndex: 0, // 0: Down, 1: Left (90° CW), 2: Up (180° CW), 3: Right (270° CW)
+    actionCount: 0,
+    actionsPerRotation: 5,
+    vectors: [
+      { x: 0, y: 1, label: "DOWN" },
+      { x: -1, y: 0, label: "LEFT" },
+      { x: 0, y: -1, label: "UP" },
+      { x: 1, y: 0, label: "RIGHT" },
+    ],
+  };
+
+  function getGravityVector() {
+    if (currentLevel.number !== 2) return gravityState.vectors[0];
+    return gravityState.vectors[gravityState.directionIndex];
+  }
+
+  function registerPlayerAction() {
+    if (currentLevel.number !== 2) return;
+    gravityState.actionCount += 1;
+    if (gravityState.actionCount % gravityState.actionsPerRotation === 0) {
+      gravityState.directionIndex = (gravityState.directionIndex + 1) % 4;
+      player.grounded = false;
+    }
+  }
   const minimumGradient = 6;
   let previousFrameTime = 0;
 
@@ -396,15 +421,21 @@
     if (player.grounded && (player.jumpQueued || autoJump)) {
       const rise = player.targetPlatform ? player.y - player.targetPlatform.y : 0;
       const jumpHeight = Math.max(player.size * 5.2, rise + player.size * 1.8);
-      player.vy = -Math.sqrt(2 * gravity * jumpHeight);
+      const gVec = getGravityVector();
+      const jumpSpeed = Math.sqrt(2 * gravity * jumpHeight);
+      player.vx -= gVec.x * jumpSpeed;
+      player.vy -= gVec.y * jumpSpeed;
       player.grounded = false;
       player.jumpQueued = false;
+      registerPlayerAction();
     }
 
     const previousBounds = getPlayerBounds();
     player.x += player.vx * dt;
     if (!player.grounded) {
-      player.vy += gravity * dt;
+      const gVec = getGravityVector();
+      player.vx += gVec.x * gravity * dt;
+      player.vy += gVec.y * gravity * dt;
       player.y += player.vy * dt;
     }
 
@@ -525,6 +556,7 @@
     const collected = getEmberEnergy(ember) * emberCollectionFraction;
     ember.temperatureCelsius -= collected / emberCapacity;
     recordHarvest(collected, "ember");
+    registerPlayerAction();
     player.targetEmberId = null;
     player.targetPlatform = null;
     player.targetX = null;
@@ -915,6 +947,17 @@
       compact ? 7 : 8,
       colors.muted,
     );
+    if (currentLevel.number === 2) {
+      const gVec = getGravityVector();
+      const step = gravityState.actionCount % gravityState.actionsPerRotation;
+      drawText(
+        `GRAVITY ${gVec.label}  (${step}/${gravityState.actionsPerRotation} ACTIONS)`,
+        x,
+        barY + barHeight + (compact ? 37 : 43),
+        compact ? 7 : 8,
+        "#f4c86a",
+      );
+    }
   }
 
   function drawVictoryScreen(width, height, compact) {
