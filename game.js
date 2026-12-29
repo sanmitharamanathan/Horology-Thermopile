@@ -391,6 +391,8 @@
 
     const dt = Math.min(deltaTime, 0.035);
     const moveSpeed = player.size * 8.5;
+    const gVec = getGravityVector();
+    const isHorizontalGravity = gVec.x !== 0;
     const left = keysDown.has("arrowleft") || keysDown.has("a");
     const right = keysDown.has("arrowright") || keysDown.has("d");
     const direction = Number(right) - Number(left);
@@ -399,9 +401,13 @@
       player.targetX = null;
       player.targetPlatform = null;
       player.targetEmberId = null;
-      player.vx = direction * moveSpeed;
+      if (isHorizontalGravity) {
+        player.vy = direction * moveSpeed;
+      } else {
+        player.vx = direction * moveSpeed;
+      }
       player.facing = direction;
-    } else if (player.targetX !== null) {
+    } else if (player.targetX !== null && !isHorizontalGravity) {
       const distance = player.targetX - player.x;
       if (Math.abs(distance) < player.size * 0.2) {
         player.vx = 0;
@@ -410,18 +416,20 @@
         player.vx = Math.sign(distance) * moveSpeed;
         player.facing = Math.sign(distance);
       }
+    } else if (isHorizontalGravity) {
+      player.vy = 0;
     } else {
       player.vx = 0;
     }
 
     const autoJump =
+      !isHorizontalGravity &&
       player.targetPlatform &&
       player.targetPlatform.y < player.y - player.size * 0.5 &&
       Math.abs(player.targetX - player.x) < player.size * 5.5;
     if (player.grounded && (player.jumpQueued || autoJump)) {
       const rise = player.targetPlatform ? player.y - player.targetPlatform.y : 0;
       const jumpHeight = Math.max(player.size * 5.2, rise + player.size * 1.8);
-      const gVec = getGravityVector();
       const jumpSpeed = Math.sqrt(2 * gravity * jumpHeight);
       player.vx -= gVec.x * jumpSpeed;
       player.vy -= gVec.y * jumpSpeed;
@@ -432,15 +440,16 @@
 
     const previousBounds = getPlayerBounds();
     player.x += player.vx * dt;
-    if (!player.grounded) {
-      const gVec = getGravityVector();
-      player.vx += gVec.x * gravity * dt;
-      player.vy += gVec.y * gravity * dt;
+    if (isHorizontalGravity || !player.grounded) {
+      if (!player.grounded) {
+        player.vx += gVec.x * gravity * dt;
+        player.vy += gVec.y * gravity * dt;
+      }
       player.y += player.vy * dt;
     }
 
     const currentBounds = getPlayerBounds();
-    if (!player.grounded && player.vy >= 0) {
+    if (!player.grounded && gVec.y > 0 && player.vy >= 0) {
       const platform = layout.platforms.find((candidate) => {
         const platformTop = candidate.y;
         return (
@@ -457,6 +466,20 @@
           player.targetPlatform = null;
           if (player.targetEmberId === null) player.targetX = null;
         }
+      }
+    } else if (!player.grounded && gVec.y < 0 && player.vy <= 0) {
+      const platform = layout.platforms.find((candidate) => {
+        const platformBottom = candidate.y;
+        return (
+          previousBounds.top >= platformBottom &&
+          currentBounds.top <= platformBottom &&
+          overlapsPlatformHorizontally(currentBounds, candidate)
+        );
+      });
+      if (platform) {
+        player.y = platform.y + player.size * 1.69;
+        player.vy = 0;
+        player.grounded = true;
       }
     }
 
