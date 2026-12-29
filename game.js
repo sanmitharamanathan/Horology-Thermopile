@@ -290,14 +290,29 @@
     const radius = Math.min(width * 0.41, height * 0.35, 238);
     const cx = width / 2;
     const cy = Math.max(radius + 46, Math.min(height * 0.52, height - radius - 32));
-    const platforms = [
-      { x: cx - radius * 0.72, y: cy + radius * 0.12, width: radius * 1.12 },
-      { x: cx - radius * 0.36, y: cy + radius * 0.51, width: radius * 1.05 },
-    ];
-    const thermalNodes = {
-      hot: { x: cx - radius * 0.58, y: cy + radius * 0.11 },
-      cold: { x: cx + radius * 0.58, y: cy - radius * 0.18 },
-    };
+    const platforms =
+      currentLevel.number === 2
+        ? [
+            { x: cx - radius * 0.72, y: cy + radius * 0.12, width: radius * 1.12 },
+            { x: cx - radius * 0.36, y: cy + radius * 0.51, width: radius * 1.05 },
+            { x: cx - radius * 0.28, y: cy - radius * 0.28, width: radius * 0.78 },
+          ]
+        : [
+            { x: cx - radius * 0.72, y: cy + radius * 0.12, width: radius * 1.12 },
+            { x: cx - radius * 0.36, y: cy + radius * 0.51, width: radius * 1.05 },
+          ];
+    const thermalNodes =
+      currentLevel.number === 2
+        ? {
+            hot: { x: cx - radius * 0.58, y: cy + radius * 0.11 },
+            cold: { x: cx + radius * 0.58, y: cy - radius * 0.18 },
+            extraHot: { x: cx - radius * 0.18, y: cy - radius * 0.29 },
+            extraCold: { x: cx + radius * 0.42, y: cy + radius * 0.49 },
+          }
+        : {
+            hot: { x: cx - radius * 0.58, y: cy + radius * 0.11 },
+            cold: { x: cx + radius * 0.58, y: cy - radius * 0.18 },
+          };
     return { cx, cy, radius, platforms, thermalNodes };
   }
 
@@ -945,6 +960,22 @@
 
     drawThermalNode(hot, "HOT", thermopile.hotCelsius, "#fa8750", layout.radius);
     drawThermalNode(cold, "COLD", thermopile.coldCelsius, "#79c7d0", layout.radius);
+    if (layout.thermalNodes.extraHot && layout.thermalNodes.extraCold) {
+      drawThermalNode(
+        layout.thermalNodes.extraHot,
+        "HOT II",
+        thermopile.hotCelsius + 6,
+        "#fa8750",
+        layout.radius * 0.85,
+      );
+      drawThermalNode(
+        layout.thermalNodes.extraCold,
+        "COLD II",
+        thermopile.coldCelsius - 2,
+        "#79c7d0",
+        layout.radius * 0.85,
+      );
+    }
   }
 
   function drawPlayer() {
@@ -1147,11 +1178,13 @@
       "center",
     );
     drawText(
-      "THERMOPILE POCKETWATCH STABILIZED",
+      currentLevel.number === 1
+        ? "PRESS ENTER FOR LEVEL 2"
+        : "THERMOPILE POCKETWATCH STABILIZED",
       cx,
       by + (compact ? 158 : 178),
       compact ? 8 : 9,
-      colors.muted,
+      currentLevel.number === 1 ? "#f4c86a" : colors.muted,
       "center",
     );
     context.restore();
@@ -1269,8 +1302,9 @@
     drawGear(lowerGear.x, lowerGear.y, lowerGear.r, 18, -time * 0.00015, true);
     drawGear(escapeGear.x, escapeGear.y, escapeGear.r, 12, time * 0.00024);
 
-    drawPlatform(platforms[0].x, platforms[0].y, platforms[0].width, radius);
-    drawPlatform(platforms[1].x, platforms[1].y, platforms[1].width, radius);
+    for (const platform of platforms) {
+      drawPlatform(platform.x, platform.y, platform.width, radius);
+    }
 
     context.strokeStyle = "#b68149";
     context.lineWidth = Math.max(1, radius * 0.025);
@@ -1480,7 +1514,86 @@
     if (ember) collectEmber(ember);
   }
 
+  function startLevel(levelNumber) {
+    currentLevel.number = levelNumber;
+    currentLevel.completed = false;
+    currentLevel.name = levelNumber === 2 ? "ADVANCED CHRONOMETER" : "POCKETWATCH INTERIOR";
+    currentLevel.subtitle =
+      levelNumber === 2 ? "LEVEL 2  /  CALIBRE XXIV" : "LEVEL 1  /  CALIBRE XVIII";
+
+    energyStorage.storedMillijoules = 0;
+    energyStorage.totalHarvestedMillijoules = 0;
+    energyStorage.thermopileHarvestedMillijoules = 0;
+    energyStorage.emberHarvestedMillijoules = 0;
+    energyStorage.overflowMillijoules = 0;
+    energyStorage.peakPowerMilliwatts = 0;
+
+    gravityState.directionIndex = 0;
+    gravityState.actionCount = 0;
+
+    for (const door of auxiliaryDoors) {
+      door.activated = false;
+      door.openAmount = 0;
+      door.requiredMillijoules =
+        levelNumber === 2 ? door.requiredMillijoules + 35 : door.requiredMillijoules;
+    }
+
+    if (levelNumber === 2) {
+      embers.splice(
+        0,
+        embers.length,
+        {
+          id: "balance-ember",
+          label: "BALANCE",
+          platformIndex: 2,
+          platformOffset: 0.22,
+          initialCelsius: 162,
+          temperatureCelsius: 162,
+          coolingRate: 1.5,
+        },
+        {
+          id: "escapement-ember",
+          label: "ESCAPE",
+          platformIndex: 2,
+          platformOffset: 0.82,
+          initialCelsius: 154,
+          temperatureCelsius: 154,
+          coolingRate: 1.7,
+        },
+        {
+          id: "mainspring-ember",
+          label: "SPRING",
+          platformIndex: 0,
+          platformOffset: 0.78,
+          initialCelsius: 148,
+          temperatureCelsius: 148,
+          coolingRate: 1.8,
+        },
+        {
+          id: "crown-ember",
+          label: "CROWN",
+          platformIndex: 1,
+          platformOffset: 0.52,
+          initialCelsius: 158,
+          temperatureCelsius: 158,
+          coolingRate: 1.6,
+        },
+      );
+    }
+
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = false;
+    player.targetX = null;
+    player.targetPlatform = null;
+    player.targetEmberId = null;
+  }
+
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && currentLevel.completed && currentLevel.number === 1) {
+      startLevel(2);
+      return;
+    }
     const key = event.key.toLowerCase();
     if (["arrowleft", "arrowright", "a", "d", "arrowup", "w", " ", "e"].includes(key)) {
       event.preventDefault();
