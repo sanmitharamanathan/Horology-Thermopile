@@ -1502,10 +1502,13 @@
     const dt = previousFrameTime ? (time - previousFrameTime) / 1000 : 0;
     previousFrameTime = time;
     updatePlayer(dt, getLayout(bounds.width, bounds.height));
-    updateThermopile(dt, time);
-    coolEmbers(dt);
-    updateAuxiliaryDoors(dt);
-    updateSlippingCoils(dt, layout, time);
+    if (!currentLevel.completed && !currentLevel.failed) {
+      updatePlayer(dt, layout);
+      updateThermopile(dt, time);
+      coolEmbers(dt);
+      updateAuxiliaryDoors(dt);
+      updateSlippingCoils(dt, layout, time);
+    }
     drawScene(bounds.width, bounds.height, time);
     window.requestAnimationFrame(animate);
   }
@@ -1655,8 +1658,8 @@
     for (const door of auxiliaryDoors) {
       door.activated = false;
       door.openAmount = 0;
-      door.requiredMillijoules =
-        levelNumber === 2 ? door.requiredMillijoules + 35 : door.requiredMillijoules;
+      const baseRequired = door.id === "aux-west" ? 40 : 90;
+      door.requiredMillijoules = levelNumber === 2 ? baseRequired + 35 : baseRequired;
     }
 
     for (const coil of slippingCoils) {
