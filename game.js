@@ -1073,16 +1073,46 @@
         ? Math.min(1, energyStorage.storedMillijoules / energyStorage.capacityMillijoules)
         : 0;
     const fontSize = compact ? 8 : 10;
+    const lineGap = compact ? 12 : 14;
+
+    const maxDoorTarget = auxiliaryDoors.reduce(
+      (max, door) => Math.max(max, door.requiredMillijoules),
+      1,
+    );
+    const harvestProgress = Math.min(
+      100,
+      Math.round((energyStorage.totalHarvestedMillijoules / maxDoorTarget) * 100),
+    );
+    const openDoors = auxiliaryDoors.filter((door) => door.activated).length;
+    const playerStatus =
+      player.hazardCooldown > 0
+        ? "RECOVERING"
+        : player.grounded
+          ? "GROUNDED"
+          : "AIRBORNE";
+    const gVec = getGravityVector();
+    const gravityText =
+      currentLevel.number === 2
+        ? `GRAVITY ${gVec.label} (${gravityState.actionCount % gravityState.actionsPerRotation}/${gravityState.actionsPerRotation})`
+        : `GRAVITY ${gVec.label}`;
 
     drawText(
-      `STORAGE  ${energyStorage.storedMillijoules.toFixed(1)} / ${energyStorage.capacityMillijoules} mJ`,
+      `LEVEL ${currentLevel.number}  /  ${playerStatus}`,
       x,
       y,
+      fontSize,
+      player.hazardCooldown > 0 ? "#ff9b54" : "#f4c86a",
+    );
+
+    drawText(
+      `THERMAL  ${energyStorage.storedMillijoules.toFixed(1)} / ${energyStorage.capacityMillijoules} mJ`,
+      x,
+      y + lineGap,
       fontSize,
       colors.parchment,
     );
 
-    const barY = y + 6;
+    const barY = y + lineGap + 5;
     context.fillStyle = "rgba(16, 13, 11, 0.85)";
     context.fillRect(x, barY, barWidth, barHeight);
     context.strokeStyle = "rgba(224, 183, 107, 0.55)";
@@ -1100,28 +1130,24 @@
     drawText(
       `POWER ${energyStorage.availablePowerMilliwatts.toFixed(1)} mW  (PEAK ${energyStorage.peakPowerMilliwatts.toFixed(1)})`,
       x,
-      barY + barHeight + (compact ? 13 : 15),
+      barY + barHeight + lineGap,
       compact ? 7 : 9,
       energyStorage.availablePowerMilliwatts > 0 ? "#e4bd70" : colors.muted,
     );
     drawText(
-      `HARVESTED ${energyStorage.totalHarvestedMillijoules.toFixed(1)} mJ  (PILE ${energyStorage.thermopileHarvestedMillijoules.toFixed(1)} / EMBER ${energyStorage.emberHarvestedMillijoules.toFixed(1)})`,
+      `HARVEST ${energyStorage.totalHarvestedMillijoules.toFixed(1)} mJ (${harvestProgress}%  /  DOORS ${openDoors}/${auxiliaryDoors.length})`,
       x,
-      barY + barHeight + (compact ? 25 : 29),
+      barY + barHeight + lineGap * 2,
       compact ? 7 : 8,
       colors.muted,
     );
-    if (currentLevel.number === 2) {
-      const gVec = getGravityVector();
-      const step = gravityState.actionCount % gravityState.actionsPerRotation;
-      drawText(
-        `GRAVITY ${gVec.label}  (${step}/${gravityState.actionsPerRotation} ACTIONS)`,
-        x,
-        barY + barHeight + (compact ? 37 : 43),
-        compact ? 7 : 8,
-        "#f4c86a",
-      );
-    }
+    drawText(
+      gravityText,
+      x,
+      barY + barHeight + lineGap * 3,
+      compact ? 7 : 8,
+      currentLevel.number === 2 ? "#f4c86a" : colors.muted,
+    );
   }
 
   function drawVictoryScreen(width, height, compact) {
