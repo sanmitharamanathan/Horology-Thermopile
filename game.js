@@ -33,6 +33,11 @@
     layoutCx: 0,
     layoutCy: 0,
   };
+  const currentLevel = {
+    number: 1,
+    name: "POCKETWATCH INTERIOR",
+    subtitle: "LEVEL 1  /  CALIBRE XVIII",
+  };
   const thermopile = {
     connected: true,
     hotCelsius: 78,
@@ -932,7 +937,7 @@
     context.strokeRect(14, 14, width - 28, height - 28);
     drawText("THE THERMOPILE", 28, compact ? 32 : 38, compact ? 13 : 16, colors.parchment);
     drawText(
-      "POCKETWATCH  /  CALIBRE XVIII",
+      currentLevel.subtitle,
       width - 28,
       compact ? 32 : 38,
       compact ? 8 : 10,
