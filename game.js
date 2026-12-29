@@ -57,6 +57,28 @@
     peakPowerMilliwatts: 0,
   };
   const ambientTemperature = 24;
+  const slippingCoils = [
+    {
+      id: "coil-upper",
+      platformIndex: 0,
+      phase: 0,
+      speed: 1.35,
+      x: 0,
+      y: 0,
+      radius: 10,
+      slipping: false,
+    },
+    {
+      id: "coil-lower",
+      platformIndex: 1,
+      phase: Math.PI,
+      speed: 1.6,
+      x: 0,
+      y: 0,
+      radius: 10,
+      slipping: false,
+    },
+  ];
   const auxiliaryDoors = [
     {
       id: "aux-west",
@@ -657,6 +679,85 @@
     }
   }
 
+  function updateSlippingCoils(deltaTime, layout, time) {
+    const dt = Math.min(Math.max(deltaTime, 0), 0.05);
+    if (player.hazardCooldown > 0) {
+      player.hazardCooldown = Math.max(0, player.hazardCooldown - dt);
+    }
+
+    const bounds = getPlayerBounds();
+    const playerCx = (bounds.left + bounds.right) / 2;
+    const playerCy = (bounds.top + bounds.bottom) / 2;
+
+    for (const coil of slippingCoils) {
+      const platform = layout.platforms[coil.platformIndex];
+      coil.phase += dt * coil.speed;
+      const t = 0.5 + 0.42 * Math.sin(coil.phase);
+      coil.x = platform.x + platform.width * t;
+      coil.y = platform.y - layout.radius * 0.04;
+      coil.radius = Math.max(8, layout.radius * 0.042);
+      coil.slipping = Math.abs(Math.cos(coil.phase)) > 0.55;
+
+      if (coil.slipping && !player.dragging && (!player.hazardCooldown || player.hazardCooldown <= 0)) {
+        const dx = playerCx - coil.x;
+        const dy = playerCy - coil.y;
+        const hitDist = coil.radius + player.size * 0.55;
+        if (dx * dx + dy * dy <= hitDist * hitDist) {
+          const knockDir = dx >= 0 ? 1 : -1;
+          player.vx = knockDir * player.size * 11;
+          player.vy = -player.size * 7;
+          player.grounded = false;
+          player.targetX = null;
+          player.targetPlatform = null;
+          player.targetEmberId = null;
+          player.hazardCooldown = 0.85;
+        }
+      }
+    }
+  }
+
+  function drawSlippingCoils(layout, time) {
+    for (const coil of slippingCoils) {
+      context.save();
+      context.translate(coil.x, coil.y);
+      context.rotate(coil.phase * 3.5);
+
+      if (coil.slipping) {
+        const glow = context.createRadialGradient(0, 0, 2, 0, 0, coil.radius * 1.9);
+        glow.addColorStop(0, "rgba(255, 110, 54, 0.55)");
+        glow.addColorStop(1, "rgba(255, 110, 54, 0)");
+        context.fillStyle = glow;
+        context.beginPath();
+        context.arc(0, 0, coil.radius * 1.9, 0, Math.PI * 2);
+        context.fill();
+      }
+
+      context.strokeStyle = coil.slipping ? "#ff8c42" : "#b88a4c";
+      context.lineWidth = 2;
+      context.beginPath();
+      for (let a = 0; a < Math.PI * 4.5; a += 0.35) {
+        const r = (a / (Math.PI * 4.5)) * coil.radius;
+        const px = Math.cos(a) * r;
+        const py = Math.sin(a) * r;
+        if (a === 0) context.moveTo(px, py);
+        else context.lineTo(px, py);
+      }
+      context.stroke();
+      context.restore();
+
+      if (coil.slipping) {
+        drawText(
+          "SLIP!",
+          coil.x,
+          coil.y - coil.radius - 6,
+          Math.max(7, layout.radius * 0.032),
+          "#ff9b54",
+          "center",
+        );
+      }
+    }
+  }
+
   function coolEmbers(deltaTime) {
     const dt = Math.min(Math.max(deltaTime, 0), 0.05);
     for (const ember of embers) {
@@ -1188,6 +1289,7 @@
       Math.sin(time * 0.003) * 0.18,
     );
     drawAuxiliaryDoors(layout, time);
+    drawSlippingCoils(layout, time);
     drawEmbers(layout, time);
     context.restore();
 
@@ -1254,6 +1356,7 @@
     updateThermopile(dt, time);
     coolEmbers(dt);
     updateAuxiliaryDoors(dt);
+    updateSlippingCoils(dt, layout, time);
     drawScene(bounds.width, bounds.height, time);
     window.requestAnimationFrame(animate);
   }
