@@ -551,10 +551,19 @@
     thermopile.coldCelsius = 24 + Math.sin(time * 0.0011 + 1) * 2;
     thermopile.gradientCelsius = thermopile.hotCelsius - thermopile.coldCelsius;
 
-    thermopile.outputMilliwatts =
+    const primaryOutput =
       thermopile.connected && thermopile.gradientCelsius > minimumGradient
         ? (thermopile.gradientCelsius - minimumGradient) * 0.075
         : 0;
+    const secondaryGradient =
+      currentLevel.number === 2
+        ? thermopile.hotCelsius + 6 - (thermopile.coldCelsius - 2)
+        : 0;
+    const secondaryOutput =
+      currentLevel.number === 2 && thermopile.connected && secondaryGradient > minimumGradient
+        ? (secondaryGradient - minimumGradient) * 0.055
+        : 0;
+    thermopile.outputMilliwatts = primaryOutput + secondaryOutput;
     energyStorage.availablePowerMilliwatts = thermopile.outputMilliwatts;
     energyStorage.peakPowerMilliwatts = Math.max(
       energyStorage.peakPowerMilliwatts,
