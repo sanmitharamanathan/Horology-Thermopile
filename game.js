@@ -23,6 +23,7 @@
     jumpQueued: false,
     targetX: null,
     targetPlatform: null,
+    targetEmberId: null,
     initialized: false,
     dragging: false,
     dragPointerId: null,
@@ -40,6 +41,38 @@
     outputMilliwatts: 0,
     harvestedMillijoules: 0,
   };
+  const ambientTemperature = 24;
+  const emberCapacity = 0.28;
+  const emberCollectionFraction = 0.32;
+  const embers = [
+    {
+      id: "mainspring",
+      label: "SPRING",
+      platformIndex: 1,
+      platformOffset: 0.23,
+      initialCelsius: 146,
+      temperatureCelsius: 146,
+      coolingRate: 1.8,
+    },
+    {
+      id: "pallet",
+      label: "PALLET",
+      platformIndex: 0,
+      platformOffset: 0.17,
+      initialCelsius: 118,
+      temperatureCelsius: 118,
+      coolingRate: 2.3,
+    },
+    {
+      id: "balance",
+      label: "BALANCE",
+      platformIndex: 0,
+      platformOffset: 0.82,
+      initialCelsius: 92,
+      temperatureCelsius: 92,
+      coolingRate: 1.4,
+    },
+  ];
   const gravity = 1050;
   const minimumGradient = 6;
   let previousFrameTime = 0;
@@ -251,6 +284,7 @@
     player.grounded = true;
     player.targetX = null;
     player.targetPlatform = null;
+    player.targetEmberId = null;
   }
 
   function syncPlayerLayout(layout) {
@@ -304,6 +338,7 @@
     if (direction !== 0) {
       player.targetX = null;
       player.targetPlatform = null;
+      player.targetEmberId = null;
       player.vx = direction * moveSpeed;
       player.facing = direction;
     } else if (player.targetX !== null) {
@@ -354,7 +389,7 @@
         player.grounded = true;
         if (player.targetPlatform && Math.abs(platform.y - player.targetPlatform.y) < 1) {
           player.targetPlatform = null;
-          player.targetX = null;
+          if (player.targetEmberId === null) player.targetX = null;
         }
       }
     }
@@ -371,6 +406,17 @@
     if (player.grounded && Math.abs(player.vx) > 1) {
       player.walkTime += dt * 11;
     }
+
+    if (player.targetEmberId !== null) {
+      const target = embers.find((ember) => ember.id === player.targetEmberId);
+      if (!target || !isEmberAvailable(target)) {
+        player.targetEmberId = null;
+        player.targetX = null;
+        player.targetPlatform = null;
+      } else if (isPlayerNearEmber(player, target, layout)) {
+        collectEmber(target);
+      }
+    }
   }
 
   function updateThermopile(deltaTime, time) {
@@ -385,6 +431,157 @@
         : 0;
     thermopile.harvestedMillijoules +=
       thermopile.outputMilliwatts * Math.min(Math.max(deltaTime, 0), 0.05);
+  }
+
+  function getEmberPosition(ember, layout) {
+    const platform = layout.platforms[ember.platformIndex];
+    return {
+      x: platform.x + platform.width * ember.platformOffset,
+      y: platform.y - layout.radius * 0.035,
+    };
+  }
+
+  function getEmberEnergy(ember) {
+    return Math.max(0, ember.temperatureCelsius - ambientTemperature) * emberCapacity;
+  }
+
+  function isEmberAvailable(ember) {
+    return ember.temperatureCelsius > ambientTemperature + 4 && getEmberEnergy(ember) > 0.5;
+  }
+
+  function isPlayerNearEmber(actor, ember, layout) {
+    if (!actor.grounded) return false;
+    const position = getEmberPosition(ember, layout);
+    return (
+      Math.abs(actor.y - position.y) <= actor.size * 1.2 &&
+      Math.abs(actor.x - position.x) <= actor.size * 2.7
+    );
+  }
+
+  function collectEmber(ember) {
+    if (!isEmberAvailable(ember)) return false;
+    const collected = getEmberEnergy(ember) * emberCollectionFraction;
+    ember.temperatureCelsius -= collected / emberCapacity;
+    thermopile.harvestedMillijoules += collected;
+    player.targetEmberId = null;
+    player.targetPlatform = null;
+    player.targetX = null;
+    player.vx = 0;
+    return true;
+  }
+
+  function coolEmbers(deltaTime) {
+    const dt = Math.min(Math.max(deltaTime, 0), 0.05);
+    for (const ember of embers) {
+      ember.temperatureCelsius = Math.max(
+        ambientTemperature,
+        ember.temperatureCelsius - ember.coolingRate * dt,
+      );
+    }
+  }
+
+  function findNearbyEmber(layout) {
+    if (!player.grounded) return null;
+    return (
+      embers
+        .filter((ember) => isEmberAvailable(ember) && isPlayerNearEmber(player, ember, layout))
+        .sort((a, b) => {
+          const positionA = getEmberPosition(a, layout);
+          const positionB = getEmberPosition(b, layout);
+          return Math.abs(player.x - positionA.x) - Math.abs(player.x - positionB.x);
+        })[0] || null
+    );
+  }
+
+  function findEmberAtPoint(point, layout) {
+    return embers.find((ember) => {
+      if (!isEmberAvailable(ember)) return false;
+      const position = getEmberPosition(ember, layout);
+      return Math.hypot(point.x - position.x, point.y - position.y) <= layout.radius * 0.13;
+    });
+  }
+
+  function drawEmbers(layout, time) {
+    for (const ember of embers) {
+      const position = getEmberPosition(ember, layout);
+      const heat = Math.max(
+        0,
+        Math.min(
+          1,
+          (ember.temperatureCelsius - ambientTemperature) /
+            (ember.initialCelsius - ambientTemperature),
+        ),
+      );
+      const pulse = 0.88 + Math.sin(time * 0.012 + ember.platformOffset * 12) * 0.12;
+      const glowRadius = layout.radius * 0.14 * heat * pulse;
+
+      if (glowRadius > 0.5) {
+        const glow = context.createRadialGradient(
+          position.x,
+          position.y,
+          1,
+          position.x,
+          position.y,
+          glowRadius,
+        );
+        glow.addColorStop(0, `rgba(255,132,62,${0.5 * heat})`);
+        glow.addColorStop(1, "rgba(255,86,32,0)");
+        context.fillStyle = glow;
+        context.beginPath();
+        context.arc(position.x, position.y, glowRadius, 0, Math.PI * 2);
+        context.fill();
+      }
+
+      context.fillStyle = "#241913";
+      context.beginPath();
+      context.ellipse(position.x, position.y + layout.radius * 0.025, layout.radius * 0.052, layout.radius * 0.03, 0, 0, Math.PI * 2);
+      context.fill();
+      if (heat > 0.02) {
+        context.fillStyle = `rgba(255,${Math.round(92 + heat * 74)},${Math.round(38 + heat * 12)},${heat})`;
+        context.beginPath();
+        context.moveTo(position.x, position.y + layout.radius * 0.02);
+        context.quadraticCurveTo(
+          position.x - layout.radius * 0.045,
+          position.y - layout.radius * 0.045 * heat,
+          position.x,
+          position.y - layout.radius * 0.09 * heat,
+        );
+        context.quadraticCurveTo(
+          position.x + layout.radius * 0.04,
+          position.y - layout.radius * 0.035 * heat,
+          position.x,
+          position.y + layout.radius * 0.02,
+        );
+        context.fill();
+      }
+
+      const temperatureLabel =
+        heat > 0.04
+          ? `${ember.label} ${ember.temperatureCelsius.toFixed(0)}°C`
+          : `${ember.label} COOL`;
+      drawText(
+        temperatureLabel,
+        position.x,
+        position.y - layout.radius * 0.09,
+        Math.max(6, layout.radius * 0.043),
+        heat > 0.04 ? "#f5bd71" : colors.muted,
+        "center",
+      );
+    }
+  }
+
+  function drawEmberPrompt(layout) {
+    const ember = findNearbyEmber(layout);
+    if (!ember) return;
+    const energy = getEmberEnergy(ember) * emberCollectionFraction;
+    drawText(
+      `E  COLLECT +${energy.toFixed(1)} mJ`,
+      player.x,
+      player.y - player.size * 1.95,
+      Math.max(7, player.size * 0.52),
+      "#ffe4a3",
+      "center",
+    );
   }
 
   function drawThermalNode(node, label, temperature, tint, radius) {
@@ -669,6 +866,7 @@
       radius * 0.58,
       Math.sin(time * 0.003) * 0.18,
     );
+    drawEmbers(layout, time);
     context.restore();
 
     for (let bolt = 0; bolt < 12; bolt += 1) {
@@ -702,8 +900,9 @@
       "center",
     );
     drawPlayer();
+    drawEmberPrompt(layout);
     drawText(
-      "A/D OR ARROWS MOVE  /  SPACE JUMP  /  CLICK PLATFORM  /  DRAG TO REPOSITION",
+      "A/D MOVE  /  SPACE JUMP  /  E COLLECT  /  CLICK EMBER  /  DRAG",
       cx,
       height - 18,
       compact ? 7 : 9,
@@ -729,6 +928,7 @@
     previousFrameTime = time;
     updatePlayer(dt, getLayout(bounds.width, bounds.height));
     updateThermopile(dt, time);
+    coolEmbers(dt);
     drawScene(bounds.width, bounds.height, time);
     window.requestAnimationFrame(animate);
   }
@@ -772,6 +972,19 @@
     const spriteBounds = getPlayerBounds();
     canvas.focus();
 
+    const clickedEmber = findEmberAtPoint(point, layout);
+    if (clickedEmber) {
+      if (isPlayerNearEmber(player, clickedEmber, layout)) {
+        collectEmber(clickedEmber);
+        return;
+      }
+      const position = getEmberPosition(clickedEmber, layout);
+      player.targetEmberId = clickedEmber.id;
+      player.targetPlatform = layout.platforms[clickedEmber.platformIndex];
+      player.targetX = position.x;
+      return;
+    }
+
     if (
       point.x >= spriteBounds.left &&
       point.x <= spriteBounds.right &&
@@ -787,12 +1000,15 @@
       player.grounded = false;
       player.targetX = null;
       player.targetPlatform = null;
+      player.targetEmberId = null;
+      player.jumpQueued = false;
       canvas.setPointerCapture(event.pointerId);
       return;
     }
 
     const platform = platformAtPoint(point, layout);
     const margin = player.size * 0.6;
+    player.targetEmberId = null;
     player.targetPlatform = platform;
     player.targetX = Math.max(
       platform.x + margin,
@@ -828,20 +1044,33 @@
   canvas.addEventListener("pointercancel", endPlayerDrag);
   canvas.addEventListener("lostpointercapture", endPlayerDrag);
 
+  function collectNearbyEmber() {
+    const bounds = canvas.getBoundingClientRect();
+    const layout = getLayout(bounds.width, bounds.height);
+    syncPlayerLayout(layout);
+    const ember = findNearbyEmber(layout);
+    if (ember) collectEmber(ember);
+  }
+
   window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
-    if (["arrowleft", "arrowright", "a", "d", "arrowup", "w", " "].includes(key)) {
+    if (["arrowleft", "arrowright", "a", "d", "arrowup", "w", " ", "e"].includes(key)) {
       event.preventDefault();
     }
     if (["arrowleft", "arrowright", "a", "d"].includes(key)) {
       keysDown.add(key);
       player.targetX = null;
       player.targetPlatform = null;
+      player.targetEmberId = null;
     }
     if (["arrowup", "w", " "].includes(key) && !event.repeat) {
       player.jumpQueued = true;
       player.targetPlatform = null;
       player.targetX = null;
+      player.targetEmberId = null;
+    }
+    if (key === "e" && !event.repeat) {
+      collectNearbyEmber();
     }
   });
 
