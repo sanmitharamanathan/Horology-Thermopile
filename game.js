@@ -24,6 +24,10 @@
     targetX: null,
     targetPlatform: null,
     initialized: false,
+    dragging: false,
+    dragPointerId: null,
+    dragOffsetX: 0,
+    dragOffsetY: 0,
     lastRadius: 0,
     layoutCx: 0,
     layoutCy: 0,
@@ -169,6 +173,73 @@
     return { cx, cy, radius, platforms };
   }
 
+  function getPlayerBounds(x = player.x, y = player.y) {
+    const halfWidth = player.size * 0.45;
+    return {
+      left: x - halfWidth,
+      right: x + halfWidth,
+      top: y - player.size * 1.69,
+      bottom: y,
+    };
+  }
+
+  function overlapsPlatformHorizontally(bounds, platform) {
+    return bounds.right > platform.x && bounds.left < platform.x + platform.width;
+  }
+
+  function playerHasPlatformSupport(layout) {
+    const bounds = getPlayerBounds();
+    return layout.platforms.some(
+      (platform) =>
+        Math.abs(player.y - platform.y) < 1 &&
+        overlapsPlatformHorizontally(bounds, platform),
+    );
+  }
+
+  function clampPlayerToWatch(layout) {
+    const bounds = getPlayerBounds();
+    const centerX = (bounds.left + bounds.right) / 2;
+    const centerY = (bounds.top + bounds.bottom) / 2;
+    const halfWidth = (bounds.right - bounds.left) / 2;
+    const halfHeight = (bounds.bottom - bounds.top) / 2;
+    const safeRadius = layout.radius * 0.875 - Math.hypot(halfWidth, halfHeight);
+    const dx = centerX - layout.cx;
+    const dy = centerY - layout.cy;
+    const distance = Math.hypot(dx, dy);
+
+    if (distance <= safeRadius) return null;
+
+    const normalX = distance > 0 ? dx / distance : 0;
+    const normalY = distance > 0 ? dy / distance : 1;
+    const clippedX = layout.cx + normalX * safeRadius;
+    const clippedY = layout.cy + normalY * safeRadius;
+    player.x += clippedX - centerX;
+    player.y += clippedY - centerY;
+
+    const outwardSpeed = player.vx * normalX + player.vy * normalY;
+    if (outwardSpeed > 0) {
+      player.vx -= outwardSpeed * normalX;
+      player.vy -= outwardSpeed * normalY;
+    }
+
+    return { normalX, normalY, outwardSpeed };
+  }
+
+  function placeOnLowerPlatform(layout) {
+    const platform = layout.platforms[1];
+    const halfWidth = player.size * 0.45;
+    player.x = Math.max(
+      platform.x + halfWidth,
+      Math.min(platform.x + platform.width - halfWidth, player.x),
+    );
+    player.y = platform.y;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = true;
+    player.targetX = null;
+    player.targetPlatform = null;
+  }
+
   function syncPlayerLayout(layout) {
     const lowerPlatform = layout.platforms[1];
     player.size = Math.max(12, Math.min(21, layout.radius * 0.14));
@@ -188,6 +259,8 @@
       player.y = layout.cy + (player.y - player.layoutCy) * ratio;
       player.vx *= ratio;
       player.vy *= ratio;
+      player.dragOffsetX *= ratio;
+      player.dragOffsetY *= ratio;
       if (player.targetX !== null) {
         player.targetX = layout.cx + (player.targetX - player.layoutCx) * ratio;
       }
@@ -207,6 +280,8 @@
 
   function updatePlayer(deltaTime, layout) {
     syncPlayerLayout(layout);
+    if (player.dragging) return;
+
     const dt = Math.min(deltaTime, 0.035);
     const moveSpeed = player.size * 8.5;
     const left = keysDown.has("arrowleft") || keysDown.has("a");
@@ -243,36 +318,23 @@
       player.jumpQueued = false;
     }
 
-    const previousY = player.y;
+    const previousBounds = getPlayerBounds();
+    player.x += player.vx * dt;
     if (!player.grounded) {
       player.vy += gravity * dt;
       player.y += player.vy * dt;
     }
-    player.x += player.vx * dt;
 
-    const minX = layout.cx - layout.radius * 0.77 + player.size * 0.5;
-    const maxX = layout.cx + layout.radius * 0.77 - player.size * 0.5;
-    player.x = Math.max(minX, Math.min(maxX, player.x));
-    if (
-      player.grounded &&
-      !layout.platforms.some(
-        (platform) =>
-          Math.abs(player.y - platform.y) < 1 &&
-          player.x >= platform.x + player.size * 0.25 &&
-          player.x <= platform.x + platform.width - player.size * 0.25,
-      )
-    ) {
-      player.grounded = false;
-    }
-
+    const currentBounds = getPlayerBounds();
     if (!player.grounded && player.vy >= 0) {
-      const platform = layout.platforms.find(
-        (candidate) =>
-          previousY <= candidate.y &&
-          player.y >= candidate.y &&
-          player.x >= candidate.x + player.size * 0.25 &&
-          player.x <= candidate.x + candidate.width - player.size * 0.25,
-      );
+      const platform = layout.platforms.find((candidate) => {
+        const platformTop = candidate.y;
+        return (
+          previousBounds.bottom <= platformTop &&
+          currentBounds.bottom >= platformTop &&
+          overlapsPlatformHorizontally(currentBounds, candidate)
+        );
+      });
       if (platform) {
         player.y = platform.y;
         player.vy = 0;
@@ -284,14 +346,13 @@
       }
     }
 
-    if (player.y > layout.cy + layout.radius * 0.82) {
-      const lower = layout.platforms[1];
-      player.x = lower.x + lower.width * 0.42;
-      player.y = lower.y;
-      player.vy = 0;
-      player.grounded = true;
-      player.targetX = null;
-      player.targetPlatform = null;
+    if (player.grounded && !playerHasPlatformSupport(layout)) {
+      player.grounded = false;
+    }
+
+    const boundary = clampPlayerToWatch(layout);
+    if (boundary && boundary.normalY > 0.72 && boundary.outwardSpeed > 0) {
+      placeOnLowerPlatform(layout);
     }
 
     if (player.grounded && Math.abs(player.vx) > 1) {
@@ -523,7 +584,7 @@
     context.stroke();
     drawPlayer();
     drawText(
-      "A/D OR ARROWS MOVE  /  SPACE JUMP  /  CLICK TO MOVE",
+      "A/D OR ARROWS MOVE  /  SPACE JUMP  /  CLICK PLATFORM  /  DRAG TO REPOSITION",
       cx,
       height - 18,
       compact ? 7 : 9,
@@ -560,14 +621,56 @@
     }, null).platform;
   }
 
-  canvas.addEventListener("pointerdown", (event) => {
+  function pointerPosition(event) {
     const bounds = canvas.getBoundingClientRect();
-    const point = {
+    return {
       x: event.clientX - bounds.left,
       y: event.clientY - bounds.top,
     };
+  }
+
+  function snapDraggedPlayerToPlatform(layout) {
+    const bounds = getPlayerBounds();
+    const platform = layout.platforms.find(
+      (candidate) =>
+        Math.abs(player.y - candidate.y) <= player.size * 0.3 &&
+        overlapsPlatformHorizontally(bounds, candidate),
+    );
+    if (platform) {
+      player.y = platform.y;
+      player.vy = 0;
+      player.grounded = true;
+    }
+  }
+
+  canvas.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return;
+    const bounds = canvas.getBoundingClientRect();
     const layout = getLayout(bounds.width, bounds.height);
     syncPlayerLayout(layout);
+    const point = pointerPosition(event);
+    const spriteBounds = getPlayerBounds();
+    canvas.focus();
+
+    if (
+      point.x >= spriteBounds.left &&
+      point.x <= spriteBounds.right &&
+      point.y >= spriteBounds.top &&
+      point.y <= spriteBounds.bottom
+    ) {
+      player.dragging = true;
+      player.dragPointerId = event.pointerId;
+      player.dragOffsetX = player.x - point.x;
+      player.dragOffsetY = player.y - point.y;
+      player.vx = 0;
+      player.vy = 0;
+      player.grounded = false;
+      player.targetX = null;
+      player.targetPlatform = null;
+      canvas.setPointerCapture(event.pointerId);
+      return;
+    }
+
     const platform = platformAtPoint(point, layout);
     const margin = player.size * 0.6;
     player.targetPlatform = platform;
@@ -575,8 +678,35 @@
       platform.x + margin,
       Math.min(platform.x + platform.width - margin, point.x),
     );
-    canvas.focus();
   });
+
+  canvas.addEventListener("pointermove", (event) => {
+    if (!player.dragging || event.pointerId !== player.dragPointerId) return;
+    const bounds = canvas.getBoundingClientRect();
+    const layout = getLayout(bounds.width, bounds.height);
+    syncPlayerLayout(layout);
+    const point = pointerPosition(event);
+    player.x = point.x + player.dragOffsetX;
+    player.y = point.y + player.dragOffsetY;
+    player.vx = 0;
+    player.vy = 0;
+    player.grounded = false;
+    clampPlayerToWatch(layout);
+    snapDraggedPlayerToPlatform(layout);
+  });
+
+  function endPlayerDrag(event) {
+    if (!player.dragging || event.pointerId !== player.dragPointerId) return;
+    player.dragging = false;
+    player.dragPointerId = null;
+    if (canvas.hasPointerCapture(event.pointerId)) {
+      canvas.releasePointerCapture(event.pointerId);
+    }
+  }
+
+  canvas.addEventListener("pointerup", endPlayerDrag);
+  canvas.addEventListener("pointercancel", endPlayerDrag);
+  canvas.addEventListener("lostpointercapture", endPlayerDrag);
 
   window.addEventListener("keydown", (event) => {
     const key = event.key.toLowerCase();
