@@ -32,12 +32,17 @@
     lastRadius: 0,
     layoutCx: 0,
     layoutCy: 0,
+    hazardCooldown: 0,
+    integrity: 3,
+    maxIntegrity: 3,
   };
   const currentLevel = {
     number: 1,
     name: "POCKETWATCH INTERIOR",
     subtitle: "LEVEL 1  /  CALIBRE XVIII",
     completed: false,
+    failed: false,
+    failureReason: "",
   };
   const thermopile = {
     connected: true,
@@ -735,6 +740,11 @@
           player.targetPlatform = null;
           player.targetEmberId = null;
           player.hazardCooldown = 0.85;
+          player.integrity = Math.max(0, player.integrity - 1);
+          if (player.integrity === 0 && !currentLevel.completed) {
+            currentLevel.failed = true;
+            currentLevel.failureReason = "EXPLORER INTEGRITY DEPLETED BY SLIPPING COIL";
+          }
         }
       }
     }
@@ -1097,7 +1107,7 @@
         : `GRAVITY ${gVec.label}`;
 
     drawText(
-      `LEVEL ${currentLevel.number}  /  ${playerStatus}`,
+      `LEVEL ${currentLevel.number}  /  ${playerStatus}  /  HP ${player.integrity}/${player.maxIntegrity}`,
       x,
       y,
       fontSize,
@@ -1148,6 +1158,71 @@
       compact ? 7 : 8,
       currentLevel.number === 2 ? "#f4c86a" : colors.muted,
     );
+  }
+
+  function drawGameOverScreen(width, height, compact) {
+    if (!currentLevel.failed) return;
+
+    context.save();
+    context.fillStyle = "rgba(18, 8, 6, 0.78)";
+    context.fillRect(0, 0, width, height);
+
+    const boxWidth = Math.min(width - 48, compact ? 290 : 380);
+    const boxHeight = compact ? 168 : 194;
+    const bx = (width - boxWidth) / 2;
+    const by = (height - boxHeight) / 2;
+
+    context.fillStyle = "#221210";
+    context.fillRect(bx, by, boxWidth, boxHeight);
+    context.strokeStyle = "#e06c50";
+    context.lineWidth = 2;
+    context.strokeRect(bx, by, boxWidth, boxHeight);
+    context.strokeStyle = "rgba(224, 108, 80, 0.35)";
+    context.lineWidth = 1;
+    context.strokeRect(bx + 6, by + 6, boxWidth - 12, boxHeight - 12);
+
+    const cx = width / 2;
+    drawText(
+      "GAME OVER",
+      cx,
+      by + (compact ? 38 : 44),
+      compact ? 16 : 20,
+      "#ff8a6b",
+      "center",
+    );
+    drawText(
+      currentLevel.failureReason || "THERMAL HARVESTING FAILED",
+      cx,
+      by + (compact ? 60 : 68),
+      compact ? 8 : 10,
+      colors.parchment,
+      "center",
+    );
+    drawText(
+      `HARVESTED: ${energyStorage.totalHarvestedMillijoules.toFixed(1)} mJ`,
+      cx,
+      by + (compact ? 94 : 106),
+      compact ? 10 : 12,
+      colors.parchment,
+      "center",
+    );
+    drawText(
+      `DOORS OPEN: ${auxiliaryDoors.filter((d) => d.activated).length}/${auxiliaryDoors.length}`,
+      cx,
+      by + (compact ? 114 : 128),
+      compact ? 10 : 12,
+      colors.muted,
+      "center",
+    );
+    drawText(
+      "PRESS R TO RETRY LEVEL",
+      cx,
+      by + (compact ? 144 : 164),
+      compact ? 8 : 10,
+      "#f4c86a",
+      "center",
+    );
+    context.restore();
   }
 
   function drawVictoryScreen(width, height, compact) {
@@ -1404,6 +1479,7 @@
       "center",
     );
     drawVictoryScreen(width, height, compact);
+    drawGameOverScreen(width, height, compact);
   }
 
   function resizeCanvas() {
@@ -1524,6 +1600,8 @@
     player.vx = 0;
     player.vy = 0;
     player.grounded = false;
+    player.hazardCooldown = 0;
+    player.integrity = player.maxIntegrity;
     clampPlayerToWatch(layout);
     snapDraggedPlayerToPlatform(layout);
   });
@@ -1552,6 +1630,8 @@
   function startLevel(levelNumber) {
     currentLevel.number = levelNumber;
     currentLevel.completed = false;
+    currentLevel.failed = false;
+    currentLevel.failureReason = "";
     currentLevel.name = levelNumber === 2 ? "ADVANCED CHRONOMETER" : "POCKETWATCH INTERIOR";
     currentLevel.subtitle =
       levelNumber === 2 ? "LEVEL 2  /  CALIBRE XXIV" : "LEVEL 1  /  CALIBRE XVIII";
@@ -1619,6 +1699,8 @@
     player.vx = 0;
     player.vy = 0;
     player.grounded = false;
+    player.hazardCooldown = 0;
+    player.integrity = player.maxIntegrity;
     player.targetX = null;
     player.targetPlatform = null;
     player.targetEmberId = null;
@@ -1627,6 +1709,10 @@
   window.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && currentLevel.completed && currentLevel.number === 1) {
       startLevel(2);
+      return;
+    }
+    if ((event.key === "r" || event.key === "R") && (currentLevel.failed || currentLevel.completed)) {
+      startLevel(currentLevel.number);
       return;
     }
     const key = event.key.toLowerCase();
