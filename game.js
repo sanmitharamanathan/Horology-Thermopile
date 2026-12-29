@@ -32,7 +32,16 @@
     layoutCx: 0,
     layoutCy: 0,
   };
+  const thermopile = {
+    connected: true,
+    hotCelsius: 78,
+    coldCelsius: 24,
+    gradientCelsius: 54,
+    outputMilliwatts: 0,
+    harvestedMillijoules: 0,
+  };
   const gravity = 1050;
+  const minimumGradient = 6;
   let previousFrameTime = 0;
 
   if (!context) {
@@ -170,7 +179,11 @@
       { x: cx - radius * 0.72, y: cy + radius * 0.12, width: radius * 1.12 },
       { x: cx - radius * 0.36, y: cy + radius * 0.51, width: radius * 1.05 },
     ];
-    return { cx, cy, radius, platforms };
+    const thermalNodes = {
+      hot: { x: cx - radius * 0.58, y: cy + radius * 0.11 },
+      cold: { x: cx + radius * 0.58, y: cy - radius * 0.18 },
+    };
+    return { cx, cy, radius, platforms, thermalNodes };
   }
 
   function getPlayerBounds(x = player.x, y = player.y) {
@@ -360,6 +373,95 @@
     }
   }
 
+  function updateThermopile(deltaTime, time) {
+    const beat = Math.sin(time * 0.002);
+    thermopile.hotCelsius = 78 + beat * 5.5;
+    thermopile.coldCelsius = 24 + Math.sin(time * 0.0011 + 1) * 2;
+    thermopile.gradientCelsius = thermopile.hotCelsius - thermopile.coldCelsius;
+
+    thermopile.outputMilliwatts =
+      thermopile.connected && thermopile.gradientCelsius > minimumGradient
+        ? (thermopile.gradientCelsius - minimumGradient) * 0.075
+        : 0;
+    thermopile.harvestedMillijoules +=
+      thermopile.outputMilliwatts * Math.min(Math.max(deltaTime, 0), 0.05);
+  }
+
+  function drawThermalNode(node, label, temperature, tint, radius) {
+    const glow = context.createRadialGradient(node.x, node.y, 1, node.x, node.y, radius * 0.16);
+    glow.addColorStop(0, tint);
+    glow.addColorStop(1, "rgba(0,0,0,0)");
+    context.fillStyle = glow;
+    context.beginPath();
+    context.arc(node.x, node.y, radius * 0.16, 0, Math.PI * 2);
+    context.fill();
+
+    context.fillStyle = "#1c1510";
+    context.strokeStyle = tint;
+    context.lineWidth = Math.max(1.5, radius * 0.025);
+    context.beginPath();
+    context.arc(node.x, node.y, radius * 0.075, 0, Math.PI * 2);
+    context.fill();
+    context.stroke();
+    context.fillStyle = tint;
+    context.beginPath();
+    context.arc(node.x, node.y, radius * 0.035, 0, Math.PI * 2);
+    context.fill();
+
+    const labelOnRight = label === "HOT";
+    drawText(
+      `${label} ${temperature.toFixed(0)}°C`,
+      node.x + (labelOnRight ? radius * 0.1 : -radius * 0.1),
+      node.y + radius * 0.025,
+      Math.max(7, radius * 0.055),
+      tint,
+      labelOnRight ? "left" : "right",
+    );
+  }
+
+  function drawThermopile(layout, time) {
+    const hot = layout.thermalNodes.hot;
+    const cold = layout.thermalNodes.cold;
+    const control1 = { x: layout.cx - layout.radius * 0.25, y: layout.cy - layout.radius * 0.54 };
+    const control2 = { x: layout.cx + layout.radius * 0.25, y: layout.cy - layout.radius * 0.54 };
+
+    context.beginPath();
+    context.moveTo(hot.x, hot.y);
+    context.bezierCurveTo(control1.x, control1.y, control2.x, control2.y, cold.x, cold.y);
+    context.strokeStyle = "#15100d";
+    context.lineWidth = Math.max(4, layout.radius * 0.045);
+    context.lineCap = "round";
+    context.stroke();
+    context.strokeStyle = thermopile.connected ? "#b7773f" : "#6b5947";
+    context.lineWidth = Math.max(2, layout.radius * 0.019);
+    context.stroke();
+    context.strokeStyle = "rgba(255,220,157,.72)";
+    context.lineWidth = Math.max(1, layout.radius * 0.006);
+    context.stroke();
+
+    for (let pulse = 0; pulse < 4; pulse += 1) {
+      const progress = (time * 0.00018 + pulse * 0.25) % 1;
+      const inverse = 1 - progress;
+      const x =
+        inverse ** 3 * hot.x +
+        3 * inverse ** 2 * progress * control1.x +
+        3 * inverse * progress ** 2 * control2.x +
+        progress ** 3 * cold.x;
+      const y =
+        inverse ** 3 * hot.y +
+        3 * inverse ** 2 * progress * control1.y +
+        3 * inverse * progress ** 2 * control2.y +
+        progress ** 3 * cold.y;
+      context.fillStyle = thermopile.connected ? "#ffe4a3" : "#81715f";
+      context.beginPath();
+      context.arc(x, y, Math.max(1.5, layout.radius * 0.018), 0, Math.PI * 2);
+      context.fill();
+    }
+
+    drawThermalNode(hot, "HOT", thermopile.hotCelsius, "#fa8750", layout.radius);
+    drawThermalNode(cold, "COLD", thermopile.coldCelsius, "#79c7d0", layout.radius);
+  }
+
   function drawPlayer() {
     const size = player.size;
     const stride = player.grounded ? Math.sin(player.walkTime) * 0.2 : -0.15;
@@ -456,7 +558,8 @@
     context.fillRect(0, 0, width, height);
 
     const compact = width < 600 || height < 480;
-    const { cx, cy, radius, platforms } = getLayout(width, height);
+    const layout = getLayout(width, height);
+    const { cx, cy, radius, platforms } = layout;
 
     context.strokeStyle = "rgb(224 183 107 / 30%)";
     context.lineWidth = 1;
@@ -527,7 +630,14 @@
       context.stroke();
     }
 
-    drawText("HORA", cx, cy - radius * 0.62, radius * 0.065, colors.brassLight, "center");
+    drawText(
+      `ΔT  +${thermopile.gradientCelsius.toFixed(1)}°C`,
+      cx,
+      cy - radius * 0.62,
+      Math.max(8, radius * 0.065),
+      colors.brassLight,
+      "center",
+    );
     drawText("THERMOPILE  /  No. 07", cx, cy - radius * 0.54, radius * 0.034, colors.muted, "center");
 
     const upperGear = { x: cx + radius * 0.43, y: cy - radius * 0.36, r: radius * 0.19 };
@@ -552,6 +662,7 @@
     context.lineTo(cx + radius * 0.43, cy + radius * 0.51);
     context.stroke();
 
+    drawThermopile(layout, time);
     drawEscapement(
       escapeGear.x - radius * 0.12,
       escapeGear.y - radius * 0.08,
@@ -582,6 +693,14 @@
     context.beginPath();
     context.arc(cx, cy, radius * 0.985, 0, Math.PI * 2);
     context.stroke();
+    drawText(
+      `${thermopile.outputMilliwatts.toFixed(1)} mW  /  ${thermopile.harvestedMillijoules.toFixed(1)} mJ HARVESTED`,
+      cx,
+      cy + radius * 0.78,
+      Math.max(7, radius * 0.05),
+      thermopile.outputMilliwatts > 0 ? "#e4bd70" : colors.muted,
+      "center",
+    );
     drawPlayer();
     drawText(
       "A/D OR ARROWS MOVE  /  SPACE JUMP  /  CLICK PLATFORM  /  DRAG TO REPOSITION",
@@ -609,6 +728,7 @@
     const dt = previousFrameTime ? (time - previousFrameTime) / 1000 : 0;
     previousFrameTime = time;
     updatePlayer(dt, getLayout(bounds.width, bounds.height));
+    updateThermopile(dt, time);
     drawScene(bounds.width, bounds.height, time);
     window.requestAnimationFrame(animate);
   }
